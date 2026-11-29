@@ -20,6 +20,10 @@ def evaluate_history(price, currency, as_of, annual_eps):
     if currency not in ("EUR", "USD"):
         raise ValueError("unsupported currency")
     cutoff = date.fromisoformat(as_of)
+    if cutoff.isoformat() != as_of or cutoff > date.today():
+        raise ValueError('invalid evaluation date')
+    if isinstance(price, bool) or not isinstance(price, (int, float)) or not isfinite(price) or price <= 0:
+        raise ValueError('positive finite price required')
     known = {}
     for row in annual_eps:
         end = date.fromisoformat(row["period_end"])
@@ -44,6 +48,7 @@ def evaluate_history(price, currency, as_of, annual_eps):
         return {"status": "NONCONTIGUOUS_HISTORY", "paper_eligible": False}
     if any(known[y] <= 0 for y in years):
         return {"status": "NONPOSITIVE_EPS", "paper_eligible": False}
-    growth = ((known[years[-1]] / known[years[0]]) ** (1/3) - 1) * 100
+    from math import expm1, log
+    growth = expm1((log(known[years[-1]]) - log(known[years[0]])) / 3) * 100
     return {**evaluate(price, known[years[-1]], growth), "growth_pct": growth,
             "currency": currency, "as_of": as_of, "period_end": years[-1].isoformat()}
