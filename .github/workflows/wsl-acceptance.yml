@@ -1,0 +1,55 @@
+name: LynchGrowth WSL acceptance
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    if: github.ref == 'refs/heads/codex-parallel/pl' || github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: WSL and regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -qi microsoft /proc/sys/kernel/osrelease
+          python3 -m unittest discover -v
+      - name: Isolated HTTP acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import threading
+          import urllib.request
+          import urllib.error
+          from http.server import ThreadingHTTPServer
+          from server import Handler
+          from test_research import request_data
+          with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+              thread = threading.Thread(target=server.serve_forever, daemon=True)
+              thread.start()
+              base = "http://127.0.0.1:" + str(server.server_port)
+              try:
+                  with urllib.request.urlopen(base, timeout=5) as response:
+                      assert b"Research only" in response.read()
+                  req = urllib.request.Request(base + "/api/screen", data=json.dumps(request_data()).encode(), headers={"Content-Type": "application/json"})
+                  with urllib.request.urlopen(req, timeout=5) as response:
+                      result = json.load(response)
+                      assert result["status"] == "RESEARCH_ONLY"
+                      assert result["paper_eligible"] is False
+                      assert result["certified"] is False
+                  try:
+                      urllib.request.urlopen(urllib.request.Request(base + "/orders", data=b"{}"), timeout=5)
+                  except urllib.error.HTTPError as exc:
+                      assert exc.code == 404
+                  else:
+                      raise AssertionError("Order endpoint unexpectedly available")
+              finally:
+                  server.shutdown()
+                  thread.join()
+          PY
