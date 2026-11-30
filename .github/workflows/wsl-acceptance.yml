@@ -1,6 +1,8 @@
 name: LynchGrowth WSL acceptance
 on:
   workflow_dispatch:
+  push:
+    branches: [fix/lg-wsl-acceptance-20261130, main]
 permissions:
   contents: read
 jobs:
