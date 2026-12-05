@@ -1,55 +1,63 @@
 name: LynchGrowth WSL acceptance
 on:
   workflow_dispatch:
+  push:
+    branches: [fix/lg-wsl-acceptance-20261130, main]
 permissions:
   contents: read
 jobs:
   acceptance:
-    if: github.ref == 'refs/heads/codex-parallel/pl' || github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, Linux]
-    timeout-minutes: 10
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/lg-wsl-acceptance-20261130'
+    runs-on: [self-hosted, Linux, lynchgrowth]
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: WSL and regression tests
-        shell: bash
+      - name: WSL and unit tests
         run: |
           set -euo pipefail
           grep -qi microsoft /proc/sys/kernel/osrelease
           python3 -m unittest discover -v
       - name: Isolated HTTP acceptance
-        shell: bash
         run: |
-          set -euo pipefail
           python3 - <<'PY'
-          import json
-          import threading
-          import urllib.request
-          import urllib.error
+          import json, threading, urllib.request, urllib.error
           from http.server import ThreadingHTTPServer
           from server import Handler
           from test_research import request_data
-          with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
-              thread = threading.Thread(target=server.serve_forever, daemon=True)
-              thread.start()
-              base = "http://127.0.0.1:" + str(server.server_port)
+          server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+          threading.Thread(target=server.serve_forever, daemon=True).start()
+          base = "http://127.0.0.1:" + str(server.server_port)
+          try:
+              with urllib.request.urlopen(base, timeout=10) as response:
+                  assert b"Research only" in response.read()
+              payload = request_data()
+              req = urllib.request.Request(base + "/api/screen", data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+              with urllib.request.urlopen(req, timeout=10) as response:
+                  result = json.load(response)
+              assert result["status"] == "RESEARCH_ONLY"
+              assert result["paper_eligible"] is False
+              assert result["certified"] is False
+              assert result["peg"] > 0
+              payload["currency"] = "GBP"
+              req = urllib.request.Request(base + "/api/screen", data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
               try:
-                  with urllib.request.urlopen(base, timeout=5) as response:
-                      assert b"Research only" in response.read()
-                  req = urllib.request.Request(base + "/api/screen", data=json.dumps(request_data()).encode(), headers={"Content-Type": "application/json"})
-                  with urllib.request.urlopen(req, timeout=5) as response:
-                      result = json.load(response)
-                      assert result["status"] == "RESEARCH_ONLY"
-                      assert result["paper_eligible"] is False
-                      assert result["certified"] is False
-                  try:
-                      urllib.request.urlopen(urllib.request.Request(base + "/orders", data=b"{}"), timeout=5)
-                  except urllib.error.HTTPError as exc:
-                      assert exc.code == 404
-                  else:
-                      raise AssertionError("Order endpoint unexpectedly available")
-              finally:
-                  server.shutdown()
-                  thread.join()
+                  urllib.request.urlopen(req, timeout=10)
+              except urllib.error.HTTPError as exc:
+                  assert exc.code == 400
+              else:
+                  raise AssertionError("Unsupported currency accepted")
+              try:
+                  urllib.request.urlopen(urllib.request.Request(base + "/orders", data=b"{}"), timeout=5)
+              except urllib.error.HTTPError as exc:
+                  assert exc.code == 404
+              else:
+                  raise AssertionError("Order endpoint unexpectedly available")
+              print("LG_HTTP_FIXTURE_PASS")
+          finally:
+              server.shutdown()
+              server.server_close()
           PY
+      - name: Record tested SHA
+        run: git rev-parse HEAD

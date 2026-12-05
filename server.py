@@ -1,4 +1,5 @@
 """Local-only research HTTP service; no persistence or order endpoints."""
+import argparse
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -36,14 +37,19 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(size))
             result = screen(payload)
             status = 200
+        except OSError:
+            result, status = {"error": "MKD observation service unavailable"}, 503
         except (ValueError, UnicodeDecodeError, RecursionError) as exc:
             result, status = {"error": str(exc)}, 400
         self.send_bytes(status, json.dumps(result, allow_nan=False).encode(), "application/json; charset=utf-8")
 
 
 def main():
-    server = ThreadingHTTPServer(("127.0.0.1", 8000), Handler)
-    print("Research UI: http://127.0.0.1:8000", flush=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8000)
+    args = parser.parse_args()
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    print(f"Research UI: http://127.0.0.1:{server.server_port}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
