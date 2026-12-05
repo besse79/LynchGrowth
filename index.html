@@ -3,15 +3,37 @@
 <title>LynchGrowth research</title><style>
 body{font:16px system-ui,sans-serif;max-width:850px;margin:2rem auto;padding:0 1rem;color:#182433;line-height:1.5}label{display:block;margin:1rem 0}input,select,textarea,button{font:inherit;padding:.5rem;box-sizing:border-box}textarea{width:100%;min-height:12rem}button{background:#174b72;color:white;border:0;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f5f8;padding:1rem}.notice{background:#fff4d6;padding:1rem}
 </style></head><body><h1>LynchGrowth research</h1>
-<p class="notice">Research only. SEC data and the price you provide are uncertified; results are not investment advice or eligible for paper or real orders.</p>
-<p>Paste a free SEC Company Facts JSON document. Use a price in the same currency as diluted EPS. The cutoff filters filings by publication date; it does not verify the price date or adjust for splits.</p>
-<form id="form"><label>Price <input id="price" type="number" step="any" min="0.000001" required></label>
+<p class="notice">Research only. SEC data and prices are uncertified; results are not investment advice or eligible for paper or real orders.</p>
+<p>Load a free SEC Company Facts JSON file. Use a matching issuer and currency for the price and diluted EPS. MKD observations show their session and observation dates.</p>
+<form id="form"><label>MKD instrument UUID (optional)<input id="mkd" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label><label>Manual price <input id="price" type="number" step="any" min="0.000001" required></label>
 <label>Currency <select id="currency"><option>USD</option><option>EUR</option></select></label>
 <label>As of <input id="asof" type="date" required></label>
-<label>SEC Company Facts JSON <textarea id="facts" required spellcheck="false"></textarea></label><button>Run screen</button></form>
-<h2>Result</h2><pre id="result" aria-live="polite">No screen run yet.</pre>
+<label>SEC Company Facts JSON <input id="facts" type="file" accept=".json,application/json" required></label><button>Run screen</button></form>
+<h2>Result</h2><p id="peg" aria-live="polite"></p><pre id="result" aria-live="polite">No screen run yet.</pre>
 <script>
 const form=document.getElementById('form'), result=document.getElementById('result');
 document.getElementById('asof').value=new Date().toISOString().slice(0,10);
-form.addEventListener('submit',async e=>{e.preventDefault();result.textContent='Running…';try{const body={price:Number(document.getElementById('price').value),currency:document.getElementById('currency').value,as_of:document.getElementById('asof').value,companyfacts:JSON.parse(document.getElementById('facts').value)};const response=await fetch('/api/screen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});result.textContent=JSON.stringify(await response.json(),null,2)}catch(error){result.textContent='Unable to run screen: '+error.message}});
+const mkd=document.getElementById('mkd'), price=document.getElementById('price'), peg=document.getElementById('peg');
+mkd.addEventListener('input',()=>{
+  price.disabled=Boolean(mkd.value.trim());
+  price.required=!price.disabled;
+});
+form.addEventListener('submit',async e=>{
+  e.preventDefault();
+  peg.textContent='';
+  result.textContent='Running…';
+  try{
+    const body={
+      currency:document.getElementById('currency').value,
+      as_of:document.getElementById('asof').value,
+      companyfacts:JSON.parse(await document.getElementById('facts').files[0].text())
+    };
+    if(mkd.value.trim())body.mkd_instrument_id=mkd.value.trim();
+    else body.price=Number(price.value);
+    const response=await fetch('/api/screen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const data=await response.json();
+    if(response.ok)peg.textContent='PEG '+(data.peg==null?'unavailable':data.peg.toFixed(2));
+    result.textContent=JSON.stringify(data,null,2);
+  }catch(error){result.textContent='Unable to run screen: '+error.message}
+});
 </script></body></html>
