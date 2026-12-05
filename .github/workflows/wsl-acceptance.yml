@@ -48,6 +48,12 @@ jobs:
                   assert exc.code == 400
               else:
                   raise AssertionError("Unsupported currency accepted")
+              try:
+                  urllib.request.urlopen(urllib.request.Request(base + "/orders", data=b"{}"), timeout=5)
+              except urllib.error.HTTPError as exc:
+                  assert exc.code == 404
+              else:
+                  raise AssertionError("Order endpoint unexpectedly available")
               print("LG_HTTP_FIXTURE_PASS")
           finally:
               server.shutdown()
