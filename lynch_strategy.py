@@ -130,8 +130,10 @@ def rank_candidate(candidate):
     if score is None:
         return {"status": "EXCLUDED", "reason": reason, "category": category,
                 "paper_eligible": False, "score": None, "evidence": evidence}
+    final_score = round(max(0, min(100, score)), 4)
     return {"status": "RESEARCH_RANKED", "category": category,
-            "score": round(max(0, min(100, score)), 4),
+            "score": final_score,
+            "simulation_candidate": final_score >= 70,
             "paper_eligible": False,
             "reason": "RESEARCH_ONLY_UNVERIFIED_DATA",
             "evidence": evidence}
