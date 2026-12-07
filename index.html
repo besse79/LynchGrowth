@@ -4,7 +4,7 @@
 body{font:16px system-ui,sans-serif;max-width:850px;margin:2rem auto;padding:0 1rem;color:#182433;line-height:1.5}label{display:block;margin:1rem 0}input,select,textarea,button{font:inherit;padding:.5rem;box-sizing:border-box}textarea{width:100%;min-height:12rem}button{background:#174b72;color:white;border:0;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f5f8;padding:1rem}.notice{background:#fff4d6;padding:1rem}
 </style></head><body><h1>LynchGrowth research</h1>
 <p class="notice">Research only. MKD prices are staged_unverified, SEC data are not certified, and results are not eligible for PAPER or real orders.</p>
-<p>Enter a ticker or CIK to fetch free SEC Company Facts automatically, or supply a local SEC JSON file. Ticker→CIK comes only from SEC's public mapping. The MKD UUID is always explicit; confirm it belongs to the SEC issuer. SEC automatic download requires a service-side SEC_USER_AGENT contact value.</p>
+<p>Enter a ticker or CIK to fetch free SEC Company Facts automatically, or supply a local SEC JSON file. Ticker→CIK comes only from SEC's public mapping. The MKD UUID is always explicit; confirm it belongs to the SEC issuer; the app does not guess or auto-link an MKD UUID. SEC automatic download requires a service-side SEC_USER_AGENT contact value.</p>
 <form id="form">
 <label>SEC ticker (optional)<input id="ticker" pattern="[A-Za-z0-9][A-Za-z0-9.-]{0,14}" placeholder="e.g. AAPL"></label>
 <label>SEC CIK (optional)<input id="cik" inputmode="numeric" pattern="[0-9]{1,10}" placeholder="e.g. 320193"></label>
