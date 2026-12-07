@@ -3,6 +3,7 @@ import argparse
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from research import screen
 
@@ -21,13 +22,14 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        if self.path == "/":
+        # Browsers may request the app root with ordinary query parameters.
+        if urlsplit(self.path).path == "/":
             self.send_bytes(200, PAGE.read_bytes(), "text/html; charset=utf-8")
         else:
             self.send_bytes(404, b'Not found', "text/plain; charset=utf-8")
 
     def do_POST(self):
-        if self.path != "/api/screen":
+        if urlsplit(self.path).path != "/api/screen":
             self.send_bytes(404, b'Not found', "text/plain; charset=utf-8")
             return
         try:
