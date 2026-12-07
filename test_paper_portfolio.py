@@ -1,6 +1,6 @@
 import os
 import unittest
-from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from uuid import uuid4
 
@@ -14,6 +14,7 @@ def evidence(day="2026-12-01", currency="EUR", market_price=10):
         "provider": "Yahoo Finance",
         "source": "MKD_OBSERVED",
         "market_price": market_price,
+        "expected_sessions_after_market": [],
         "quality_status": "staged_unverified",
         "market_date": day,
         "published_at": f"{day}T21:00:00Z",
@@ -28,17 +29,17 @@ def evidence(day="2026-12-01", currency="EUR", market_price=10):
 class PaperPortfolioUnitTests(unittest.TestCase):
     def test_only_staged_fresh_and_published_evidence_is_eligible_for_simulation(self):
         qualify_evidence(evidence(), signal_at="2026-12-01T20:00:00Z",
-                         execution_at="2026-12-02T09:00:00Z")
+                         execution_at="2026-12-01T21:05:00Z")
         bad = evidence()
         bad["quality_status"] = "legacy_unverified"
         with self.assertRaisesRegex(ValueError, "staged_unverified"):
             qualify_evidence(bad, signal_at="2026-12-01T20:00:00Z",
                              execution_at="2026-12-02T09:00:00Z")
         bad = evidence()
-        bad["fundamentals_filed_at"] = "2026-12-02"
-        with self.assertRaisesRegex(ValueError, "not published"):
+        bad["fundamentals_filed_at"] = "2026-12-01"
+        with self.assertRaisesRegex(ValueError, "before the signal date"):
             qualify_evidence(bad, signal_at="2026-12-01T20:00:00Z",
-                             execution_at="2026-12-02T09:00:00Z")
+                             execution_at="2026-12-01T21:05:00Z")
 
     def test_execution_must_be_after_signal_and_market_not_future_or_stale(self):
         with self.assertRaisesRegex(ValueError, "after the signal"):
@@ -48,6 +49,11 @@ class PaperPortfolioUnitTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "future or inconsistent"):
             qualify_evidence(future, signal_at="2026-12-02T10:00:00Z",
                              execution_at="2026-12-02T11:00:00Z")
+        stale = evidence("2026-12-01")
+        stale["expected_sessions_after_market"] = ["2026-12-02"]
+        with self.assertRaisesRegex(ValueError, "stale by the instrument calendar"):
+            qualify_evidence(stale, signal_at="2026-12-01T20:00:00Z",
+                             execution_at="2026-12-02T21:05:00Z")
 
     def test_long_size_is_integer_and_capped_by_cash_exposure_and_risk(self):
         quantity = size_long_position(cash_eur=500, equity_eur=500, price=20,
@@ -95,42 +101,77 @@ class LynchPostgresPaperPortfolioTests(unittest.TestCase):
         buy = ledger.apply_fill(
             account_id=account, instrument_id=instrument, side="BUY", quantity=5,
             price="10", currency="EUR", idempotency_key=account + ":BUY",
-            signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-02T09:00:00Z",
+            signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
             stop_price="9", evidence=evidence(),
         )
         self.assertEqual(buy["status"], "RECORDED")
         duplicate = ledger.apply_fill(
             account_id=account, instrument_id=instrument, side="BUY", quantity=5,
             price="10", currency="EUR", idempotency_key=account + ":BUY",
-            signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-02T09:00:00Z",
+            signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
             stop_price="9", evidence=evidence(),
         )
         self.assertEqual(duplicate["status"], "DUPLICATE")
+        mark = {
+            "instrument_id": str(instrument), "currency": "EUR", "price": "10.1",
+            "evidence": evidence("2026-12-02", market_price=10.1),
+        }
         first_mark = ledger.mark_to_market(
             account_id=account, valuation_date="2026-12-02",
-            equity_eur="499.94", evidence={"source": "MKD", "quality": "staged_unverified"},
+            valuation_at="2026-12-02T21:05:00Z", marks=[mark],
         )
         second_mark = ledger.mark_to_market(
             account_id=account, valuation_date="2026-12-02",
-            equity_eur="499.94", evidence={"source": "MKD", "quality": "staged_unverified"},
+            valuation_at="2026-12-02T21:05:00Z", marks=[mark],
         )
         self.assertEqual(first_mark, second_mark)
-        self.assertEqual(ledger.apply_fill(
+        sell_args = dict(
             account_id=account, instrument_id=instrument, side="SELL", quantity=5,
             price="11", currency="EUR", idempotency_key=account + ":SELL",
-            signal_at="2026-12-02T20:00:00Z", executed_at="2026-12-03T09:00:00Z",
+            signal_at="2026-12-02T20:00:00Z", executed_at="2026-12-02T21:05:00Z",
             stop_price=None, evidence=evidence("2026-12-02", market_price=11),
-        )["status"], "RECORDED")
+        )
+        self.assertEqual(ledger.apply_fill(**sell_args)["status"], "RECORDED")
+        self.assertEqual(ledger.apply_fill(**sell_args)["status"], "DUPLICATE")
         with connection.cursor() as cur:
-            cur.execute("SELECT cash FROM bv_paper_account WHERE account_id=%s", (account,))
+            cur.execute("SELECT cash FROM lg_paper_account WHERE account_id=%s", (account,))
             cash = Decimal(cur.fetchone()[0])
-            cur.execute("SELECT count(*) FROM bv_paper_trade WHERE account_id=%s", (account,))
+            cur.execute("SELECT count(*) FROM lg_paper_trade WHERE account_id=%s", (account,))
             trades = cur.fetchone()[0]
-            cur.execute("SELECT count(*) FROM bv_paper_position WHERE account_id=%s", (account,))
+            cur.execute("SELECT count(*) FROM lg_paper_position WHERE account_id=%s", (account,))
             positions = cur.fetchone()[0]
         self.assertEqual(trades, 2)
         self.assertEqual(positions, 0)
         self.assertGreater(cash, Decimal("500"))
+
+    def test_concurrent_duplicate_buy_has_one_persistent_fill(self):
+        import psycopg
+        dsn = os.environ["LYNCH_PAPER_TEST_DSN"]
+        account = "race-" + str(uuid4())
+        instrument = uuid4()
+        with psycopg.connect(dsn) as setup:
+            ledger = PostgresPaperLedger(setup)
+            ledger.initialize()
+            ledger.ensure_account(account)
+
+        def call_fill():
+            with psycopg.connect(dsn) as conn:
+                return PostgresPaperLedger(conn).apply_fill(
+                    account_id=account, instrument_id=instrument, side="BUY", quantity=5,
+                    price="10", currency="EUR", idempotency_key=account + ":BUY",
+                    signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
+                    stop_price="9", evidence=evidence(),
+                )["status"]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(lambda _i: call_fill(), range(2)))
+        self.assertCountEqual(outcomes, ["RECORDED", "DUPLICATE"])
+        with psycopg.connect(dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT count(*) FROM lg_paper_trade WHERE account_id=%s", (account,))
+                self.assertEqual(cur.fetchone()[0], 1)
+                cur.execute("SELECT cash FROM lg_paper_account WHERE account_id=%s", (account,))
+                self.assertLess(Decimal(cur.fetchone()[0]), Decimal("500"))
 
 
 if __name__ == "__main__":
