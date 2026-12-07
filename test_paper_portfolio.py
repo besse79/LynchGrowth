@@ -98,18 +98,29 @@ class LynchPostgresPaperPortfolioTests(unittest.TestCase):
         self.assertEqual(ledger.ensure_account(account)["cash_eur"], "500.00")
         self.assertEqual(ledger.ensure_account(account)["cash_eur"], "500.00")
 
+        strategy = {
+            "status": "RESEARCH_RANKED", "simulation_candidate": True,
+            "category": "fast_grower", "score": 85,
+        }
+        with self.assertRaisesRegex(ValueError, "Lynch category simulation signal"):
+            ledger.apply_fill(
+                account_id=account, instrument_id=instrument, side="BUY", quantity=5,
+                price="10", currency="EUR", idempotency_key=account + ":NO-SIGNAL",
+                signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
+                stop_price="9", evidence=evidence(),
+            )
         buy = ledger.apply_fill(
             account_id=account, instrument_id=instrument, side="BUY", quantity=5,
             price="10", currency="EUR", idempotency_key=account + ":BUY",
             signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
-            stop_price="9", evidence=evidence(),
+            stop_price="9", evidence=evidence(), strategy_evidence=strategy,
         )
         self.assertEqual(buy["status"], "RECORDED")
         duplicate = ledger.apply_fill(
             account_id=account, instrument_id=instrument, side="BUY", quantity=5,
             price="10", currency="EUR", idempotency_key=account + ":BUY",
             signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
-            stop_price="9", evidence=evidence(),
+            stop_price="9", evidence=evidence(), strategy_evidence=strategy,
         )
         self.assertEqual(duplicate["status"], "DUPLICATE")
         mark = {
@@ -130,6 +141,7 @@ class LynchPostgresPaperPortfolioTests(unittest.TestCase):
             price="11", currency="EUR", idempotency_key=account + ":SELL",
             signal_at="2026-12-02T20:00:00Z", executed_at="2026-12-02T21:05:00Z",
             stop_price=None, evidence=evidence("2026-12-02", market_price=11),
+            exit_reason="STOP",
         )
         self.assertEqual(ledger.apply_fill(**sell_args)["status"], "RECORDED")
         self.assertEqual(ledger.apply_fill(**sell_args)["status"], "DUPLICATE")
@@ -160,7 +172,10 @@ class LynchPostgresPaperPortfolioTests(unittest.TestCase):
                     account_id=account, instrument_id=instrument, side="BUY", quantity=5,
                     price="10", currency="EUR", idempotency_key=account + ":BUY",
                     signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
-                    stop_price="9", evidence=evidence(),
+                    stop_price="9", evidence=evidence(), strategy_evidence={
+                        "status": "RESEARCH_RANKED", "simulation_candidate": True,
+                        "category": "fast_grower", "score": 85,
+                    },
                 )["status"]
 
         with ThreadPoolExecutor(max_workers=2) as pool:
