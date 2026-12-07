@@ -32,9 +32,32 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        path = urlsplit(self.path).path
         # Browsers may request the app root with ordinary query parameters.
-        if urlsplit(self.path).path == "/":
+        if path == "/":
             self.send_bytes(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+        elif path == "/api/paper/status":
+            reasons = []
+            if not os.getenv("SEC_USER_AGENT", "").strip():
+                reasons.append("SEC_USER_AGENT contact is not configured; automatic SEC is fail-closed.")
+            reasons.extend((
+                "No persistent PAPER PostgreSQL ledger is connected to this service.",
+                "Ticker-to-issuer and MKD UUID identity confirmation is still required.",
+                "MKD staged_unverified data is research-only until a provenance-backed simulation is explicitly reviewed.",
+            ))
+            status = {
+                "mode": "RESEARCH_ONLY",
+                "paper_enabled": False,
+                "paper_eligible": False,
+                "initial_capital_eur": "500.00",
+                "cash_eur": None,
+                "equity_eur": None,
+                "positions": [],
+                "last_valuation": None,
+                "ineligibility_reasons": reasons,
+                "data_notice": "No observation has been certified or changed by LynchGrowth.",
+            }
+            self.send_bytes(200, json.dumps(status).encode(), "application/json; charset=utf-8")
         else:
             self.send_bytes(404, b'Not found', "text/plain; charset=utf-8")
 
