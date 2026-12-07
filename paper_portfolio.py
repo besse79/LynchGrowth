@@ -51,7 +51,8 @@ def qualify_evidence(evidence, *, signal_at, execution_at):
     if evidence.get("source") != "MKD_OBSERVED":
         raise ValueError("market prices must come from the read-only MKD observation API")
     for key in ("provider", "source", "market_date", "published_at",
-                "observed_at", "fundamentals_filed_at", "market_price"):
+                "observed_at", "fundamentals_filed_at", "market_price",
+                "expected_sessions_after_market"):
         if not evidence.get(key):
             raise ValueError(f"missing provenance field: {key}")
     market_day = date.fromisoformat(evidence["market_date"])
