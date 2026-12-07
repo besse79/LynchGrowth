@@ -53,7 +53,7 @@ def qualify_evidence(evidence, *, signal_at, execution_at):
     for key in ("provider", "source", "market_date", "published_at",
                 "observed_at", "fundamentals_filed_at", "market_price",
                 "expected_sessions_after_market"):
-        if not evidence.get(key):
+        if key not in evidence or (key != "expected_sessions_after_market" and not evidence.get(key)):
             raise ValueError(f"missing provenance field: {key}")
     market_day = date.fromisoformat(evidence["market_date"])
     published = _instant(evidence["published_at"], "published_at")
