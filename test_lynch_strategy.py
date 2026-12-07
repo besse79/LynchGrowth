@@ -8,6 +8,7 @@ def evidence():
         "market_date": "2026-12-04",
         "market_published_at": "2026-12-04T21:00:00Z",
         "market_observed_at": "2026-12-04T21:01:00Z",
+        "expected_sessions_after_market": [],
         "fundamentals_filed_at": "2026-11-30",
         "quality_status": "staged_unverified",
         "currency": "USD",
@@ -52,7 +53,18 @@ class LynchCategoryRankingTests(unittest.TestCase):
     def test_future_filing_is_excluded(self):
         row = self.candidate()
         row["evidence"]["fundamentals_filed_at"] = "2026-12-06"
-        self.assertEqual(rank_candidate(row)["reason"], "FUNDAMENTALS_AFTER_AS_OF")
+        self.assertEqual(rank_candidate(row)["reason"], "FUNDAMENTALS_NOT_KNOWN_BEFORE_SESSION")
+
+    def test_same_day_filing_is_excluded_without_intraday_publication_time(self):
+        row = self.candidate()
+        row["evidence"]["fundamentals_filed_at"] = row["as_of"]
+        self.assertEqual(rank_candidate(row)["reason"], "FUNDAMENTALS_NOT_KNOWN_BEFORE_SESSION")
+
+    def test_market_data_stale_by_calendar_sessions_is_excluded(self):
+        row = self.candidate()
+        row["evidence"]["market_date"] = "2026-12-02"
+        row["evidence"]["expected_sessions_after_market"] = ["2026-12-03", "2026-12-04"]
+        self.assertEqual(rank_candidate(row)["reason"], "MARKET_DATA_STALE_BY_CALENDAR")
 
     def test_asset_play_uses_net_cash_without_guessing_category(self):
         row = self.candidate("asset_play", {
