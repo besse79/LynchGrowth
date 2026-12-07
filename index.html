@@ -4,10 +4,11 @@
 body{font:16px system-ui,sans-serif;max-width:850px;margin:2rem auto;padding:0 1rem;color:#182433;line-height:1.5}label{display:block;margin:1rem 0}input,select,textarea,button{font:inherit;padding:.5rem;box-sizing:border-box}textarea{width:100%;min-height:12rem}button{background:#174b72;color:white;border:0;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f5f8;padding:1rem}.notice{background:#fff4d6;padding:1rem}
 </style></head><body><h1>LynchGrowth research</h1>
 <p class="notice">Research only. MKD prices are staged_unverified, SEC data are not certified, and results are not eligible for PAPER or real orders.</p>
-<p>Enter a CIK to fetch free SEC Company Facts automatically, or supply a local SEC JSON file. The CIK and MKD UUID must refer to the same issuer; LynchGrowth does not guess that mapping. SEC automatic download requires a service-side SEC_USER_AGENT contact value.</p>
+<p>Enter a ticker or CIK to fetch free SEC Company Facts automatically, or supply a local SEC JSON file. Ticker→CIK comes only from SEC's public mapping. The MKD UUID is always explicit; confirm it belongs to the SEC issuer. SEC automatic download requires a service-side SEC_USER_AGENT contact value.</p>
 <form id="form">
-<label>SEC CIK (automatic download, optional)<input id="cik" inputmode="numeric" pattern="[0-9]{1,10}" placeholder="e.g. 320193"></label>
-<label>MKD instrument UUID (optional)<input id="mkd" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label>
+<label>SEC ticker (optional)<input id="ticker" pattern="[A-Za-z0-9][A-Za-z0-9.-]{0,14}" placeholder="e.g. AAPL"></label>
+<label>SEC CIK (optional)<input id="cik" inputmode="numeric" pattern="[0-9]{1,10}" placeholder="e.g. 320193"></label>
+<label>MKD instrument UUID (required for SEC lookup)<input id="mkd" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label>
 <label>Manual price <input id="price" type="number" step="any" min="0.000001" required></label>
 <label>Currency <select id="currency"><option>USD</option><option>EUR</option></select></label>
 <label>As of <input id="asof" type="date" required></label>
@@ -16,16 +17,20 @@ body{font:16px system-ui,sans-serif;max-width:850px;margin:2rem auto;padding:0 1
 <h2>Result</h2><p id="peg" aria-live="polite"></p><pre id="result" aria-live="polite">No screen run yet.</pre>
 <script>
 const form=document.getElementById('form'), result=document.getElementById('result');
-const cik=document.getElementById('cik'), facts=document.getElementById('facts');
-const mkd=document.getElementById('mkd'), price=document.getElementById('price');
-const peg=document.getElementById('peg');
+const cik=document.getElementById('cik'), ticker=document.getElementById('ticker');
+const facts=document.getElementById('facts'), mkd=document.getElementById('mkd');
+const price=document.getElementById('price'), peg=document.getElementById('peg');
 document.getElementById('asof').value=new Date().toISOString().slice(0,10);
 function updateInputs(){
-  const automatic=Boolean(cik.value.trim()), fromMkd=Boolean(mkd.value.trim());
+  const hasCik=Boolean(cik.value.trim()), hasTicker=Boolean(ticker.value.trim());
+  const automatic=hasCik||hasTicker, fromMkd=Boolean(mkd.value.trim());
+  ticker.disabled=hasCik; cik.disabled=hasTicker;
   facts.disabled=automatic; facts.required=!automatic;
+  mkd.required=automatic;
   price.disabled=fromMkd; price.required=!fromMkd;
 }
 cik.addEventListener('input',updateInputs);
+ticker.addEventListener('input',updateInputs);
 mkd.addEventListener('input',updateInputs);
 form.addEventListener('submit',async e=>{
   e.preventDefault();
@@ -35,7 +40,8 @@ form.addEventListener('submit',async e=>{
       currency:document.getElementById('currency').value,
       as_of:document.getElementById('asof').value
     };
-    if(cik.value.trim())body.cik=Number(cik.value);
+    if(ticker.value.trim())body.ticker=ticker.value.trim();
+    else if(cik.value.trim())body.cik=Number(cik.value);
     else body.companyfacts=JSON.parse(await facts.files[0].text());
     if(mkd.value.trim())body.mkd_instrument_id=mkd.value.trim();
     else body.price=Number(price.value);
