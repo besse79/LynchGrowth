@@ -218,7 +218,8 @@ class PostgresPaperLedger:
                 return {"currency": row[0], "initial_cash_eur": str(row[1]), "cash_eur": str(row[2])}
 
     def apply_fill(self, *, account_id, instrument_id, side, quantity, price, currency,
-                   idempotency_key, signal_at, executed_at, stop_price, evidence):
+                   idempotency_key, signal_at, executed_at, stop_price, evidence,
+                   strategy_evidence=None, exit_reason=None):
         if side not in ("BUY", "SELL") or type(quantity) is not int or quantity <= 0:
             raise ValueError("only positive integer long-only fills are supported")
         px = _decimal(price, "price")
@@ -229,8 +230,20 @@ class PostgresPaperLedger:
             raise ValueError("fill and evidence currency mismatch")
         if px != _decimal(evidence["market_price"], "market_price"):
             raise ValueError("fill reference price does not match MKD evidence")
-        if side == "BUY" and (stop_price is None or _decimal(stop_price, "stop_price") >= px):
-            raise ValueError("BUY requires a stop below its reference price")
+        if side == "BUY":
+            if stop_price is None or _decimal(stop_price, "stop_price") >= px:
+                raise ValueError("BUY requires a stop below its reference price")
+            if not isinstance(strategy_evidence, dict):
+                raise ValueError("BUY requires a Lynch category simulation signal")
+            score = _decimal(strategy_evidence.get("score"), "strategy score")
+            if (strategy_evidence.get("status") != "RESEARCH_RANKED"
+                    or strategy_evidence.get("simulation_candidate") is not True
+                    or strategy_evidence.get("category") not in
+                       ("slow_grower","stalwart","fast_grower","cyclical","turnaround","asset_play")
+                    or score < 70):
+                raise ValueError("BUY requires a category-rules score of at least 70")
+        elif exit_reason not in ("STOP", "THESIS_INVALIDATION", "VALUATION_RISK"):
+            raise ValueError("SELL requires a documented strategy exit reason")
         fill_price = px * (1 + SLIPPAGE_RATE if side == "BUY" else 1 - SLIPPAGE_RATE)
         notional_eur = fill_price * quantity * fx
         fee_eur = notional_eur * FEE_RATE
@@ -282,7 +295,10 @@ class PostgresPaperLedger:
                      signal_at,executed_at,evidence)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)""",
                     (account_id,instrument_id,side,quantity,fill_price,fee_eur,currency,idempotency_key,
-                     signal_at,executed_at,json.dumps(evidence,allow_nan=False)))
+                     signal_at,executed_at,json.dumps({
+                         "market": evidence, "strategy": strategy_evidence,
+                         "exit_reason": exit_reason,
+                     },allow_nan=False)))
         return {"status": "RECORDED", "cash_eur": str(new_cash), "fee_eur": str(fee_eur)}
 
     def mark_to_market(self, *, account_id, valuation_date, valuation_at, marks):
