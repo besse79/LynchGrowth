@@ -132,6 +132,18 @@ class SecTickerResolutionTests(unittest.TestCase):
         self.assertIn("explicit MKD instrument UUID", result["error"])
         resolve.assert_not_called()
 
+    def test_research_only_paper_status_is_read_only_and_explains_blockers(self):
+        status, body = call_get("/api/paper/status?view=dashboard")
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertEqual(result["mode"], "RESEARCH_ONLY")
+        self.assertFalse(result["paper_enabled"])
+        self.assertFalse(result["paper_eligible"])
+        self.assertEqual(result["initial_capital_eur"], "500.00")
+        self.assertEqual(result["positions"], [])
+        self.assertIsNone(result["cash_eur"])
+        self.assertTrue(result["ineligibility_reasons"])
+
     def test_ui_exposes_ticker_input_and_identity_confirmation(self):
         status, body = call_get("/?as_of=2025-03-01")
         self.assertEqual(status, 200)
@@ -139,6 +151,8 @@ class SecTickerResolutionTests(unittest.TestCase):
         self.assertIn(b'id="cik"', body)
         self.assertIn(b'id="mkd"', body)
         self.assertIn(b"does not guess", body.lower())
+        self.assertIn(b'id="paper-status"', body)
+        self.assertIn(b"/api/paper/status", body)
 
 
 if __name__ == "__main__":
