@@ -63,7 +63,7 @@ class Handler(BaseHTTPRequestHandler):
                     "SEC_CACHE_DIR",
                     str(Path.home() / ".cache" / "lynchgrowth" / "sec"),
                 )
-                cik = payload["cik"]
+                cik = payload.get("cik")
                 if "ticker" in payload:
                     ticker_mapping = resolve_cik(
                         payload["ticker"], user_agent=user_agent, cache_dir=cache_dir,
