@@ -57,6 +57,7 @@ class AutomaticSecApiTests(unittest.TestCase):
     def test_cik_download_is_used_without_manual_facts_file(self):
         payload = {
             "cik": 123,
+            "mkd_instrument_id": "00000000-0000-0000-0000-000000000001",
             "currency": "USD",
             "as_of": "2025-03-01",
             "price": 50,
@@ -83,12 +84,14 @@ class AutomaticSecApiTests(unittest.TestCase):
         self.assertEqual(result["sec_cache_file"], "CIK0000000123.json")
         self.assertFalse(result["paper_eligible"])
         self.assertIn("sec_fetched_at", result)
+        self.assertEqual(result["issuer_link_status"], "MANUAL_CONFIRMATION_REQUIRED")
 
     def test_missing_sec_user_agent_fails_closed(self):
         with patch.dict(os.environ, {"SEC_USER_AGENT": ""}):
             with patch("server.fetch_companyfacts") as fetch:
                 status, result = call_post("/api/screen", {
-                    "cik": 123, "currency": "USD", "as_of": "2025-03-01", "price": 50,
+                    "cik": 123, "mkd_instrument_id": "00000000-0000-0000-0000-000000000001",
+                    "currency": "USD", "as_of": "2025-03-01", "price": 50,
                 })
         self.assertEqual(status, 503)
         self.assertIn("SEC_USER_AGENT", result["error"])
@@ -100,7 +103,7 @@ class AutomaticSecApiTests(unittest.TestCase):
             "as_of": "2025-03-01", "price": 50,
         })
         self.assertEqual(status, 400)
-        self.assertIn("either a CIK or Company Facts", result["error"])
+        self.assertIn("ticker/CIK or Company Facts", result["error"])
 
     def test_session_date_filing_is_excluded_for_same_day_valuation(self):
         result = screen({
