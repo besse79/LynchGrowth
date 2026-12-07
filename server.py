@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from sec_download import fetch_companyfacts
+from sec_download import fetch_companyfacts, resolve_cik
 
 from research import screen
 
@@ -48,9 +48,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("request body must be 1 byte to 5 MiB")
             payload = json.loads(self.rfile.read(size))
             automatic_sec = False
-            if isinstance(payload, dict) and "cik" in payload:
+            ticker_mapping = None
+            if isinstance(payload, dict) and ("cik" in payload or "ticker" in payload):
+                if "cik" in payload and "ticker" in payload:
+                    raise ValueError("provide either a ticker or a CIK, not both")
                 if "companyfacts" in payload:
-                    raise ValueError("provide either a CIK or Company Facts JSON, not both")
+                    raise ValueError("provide either a ticker/CIK or Company Facts JSON, not both")
+                if not payload.get("mkd_instrument_id"):
+                    raise ValueError("automatic SEC screens require an explicit MKD instrument UUID")
                 user_agent = os.getenv("SEC_USER_AGENT", "").strip()
                 if not user_agent:
                     raise SECConfigurationError("SEC_USER_AGENT is not configured")
@@ -58,11 +63,18 @@ class Handler(BaseHTTPRequestHandler):
                     "SEC_CACHE_DIR",
                     str(Path.home() / ".cache" / "lynchgrowth" / "sec"),
                 )
+                cik = payload["cik"]
+                if "ticker" in payload:
+                    ticker_mapping = resolve_cik(
+                        payload["ticker"], user_agent=user_agent, cache_dir=cache_dir,
+                    )
+                    cik = ticker_mapping["cik"]
                 document, cache_file = fetch_companyfacts(
-                    payload["cik"], user_agent=user_agent, cache_dir=cache_dir,
+                    cik, user_agent=user_agent, cache_dir=cache_dir,
                 )
                 payload = dict(payload)
-                payload.pop("cik")
+                payload.pop("cik", None)
+                payload.pop("ticker", None)
                 payload["companyfacts"] = document
                 automatic_sec = True
             result = screen(payload)
@@ -70,6 +82,15 @@ class Handler(BaseHTTPRequestHandler):
                 result["source"] = "SEC Company Facts (automatically fetched)"
                 result["sec_fetched_at"] = datetime.now(timezone.utc).isoformat()
                 result["sec_cache_file"] = Path(cache_file).name
+                result["issuer_link_status"] = "MANUAL_CONFIRMATION_REQUIRED"
+                result["issuer_link_warning"] = (
+                    "Confirm that the SEC issuer and the supplied MKD UUID identify the same company."
+                )
+                if ticker_mapping:
+                    result["sec_ticker"] = ticker_mapping["ticker"]
+                    result["sec_issuer_title"] = ticker_mapping["title"]
+                    result["ticker_mapping_source"] = ticker_mapping["mapping_source"]
+                    result["ticker_mapping_fetched_at"] = ticker_mapping["mapping_fetched_at"]
             status = 200
         except SECConfigurationError as exc:
             result, status = {"error": str(exc)}, 503
