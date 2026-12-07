@@ -55,7 +55,7 @@ def rank_candidate(candidate):
     for key in ("market_source", "market_date", "market_published_at",
                 "market_observed_at", "expected_sessions_after_market",
                 "fundamentals_filed_at", "currency"):
-        if not evidence.get(key):
+        if key not in evidence or (key != "expected_sessions_after_market" and not evidence.get(key)):
             return {"status": "EXCLUDED", "reason": "PROVENANCE_MISSING",
                     "missing_evidence": key, "category": category,
                     "paper_eligible": False, "score": None}
