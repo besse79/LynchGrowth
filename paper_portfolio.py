@@ -61,10 +61,16 @@ def qualify_evidence(evidence, *, signal_at, execution_at):
     filed = date.fromisoformat(evidence["fundamentals_filed_at"])
     if published > observed or observed <= signal or observed > execution or observed.date() < market_day:
         raise ValueError("market publication/observation is future or inconsistent")
-    if market_day > execution.date() or (execution.date() - market_day).days > 4:
-        raise ValueError("market observation is future or stale")
-    if filed > signal.date():
-        raise ValueError("fundamentals were not published by signal time")
+    sessions = evidence["expected_sessions_after_market"]
+    if not isinstance(sessions, list):
+        raise ValueError("expected exchange sessions must be a list")
+    scheduled = [date.fromisoformat(item) for item in sessions]
+    if any(day <= market_day or day > execution.date() for day in scheduled):
+        raise ValueError("invalid expected-session provenance")
+    if any(market_day < day <= execution.date() for day in scheduled):
+        raise ValueError("market observation is stale by the instrument calendar")
+    if filed >= signal.date():
+        raise ValueError("fundamentals must be published before the signal date")
     if evidence.get("legacy_unverified"):
         raise ValueError("legacy unverified data are not PAPER-eligible")
     currency = evidence.get("currency")
@@ -230,6 +236,7 @@ class PostgresPaperLedger:
         fee_eur = notional_eur * FEE_RATE
         with self.connection.transaction():
             with self.connection.cursor() as cur:
+                cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (idempotency_key,))
                 cur.execute("SELECT id FROM lg_paper_trade WHERE idempotency_key=%s", (idempotency_key,))
                 if cur.fetchone():
                     return {"status": "DUPLICATE", "idempotency_key": idempotency_key}
@@ -278,24 +285,85 @@ class PostgresPaperLedger:
                      signal_at,executed_at,json.dumps(evidence,allow_nan=False)))
         return {"status": "RECORDED", "cash_eur": str(new_cash), "fee_eur": str(fee_eur)}
 
-    def mark_to_market(self, *, account_id, valuation_date, equity_eur, evidence):
-        value = _decimal(equity_eur, "equity_eur")
-        if value < 0 or not evidence:
-            raise ValueError("valuation requires a nonnegative value and provenance")
+    def mark_to_market(self, *, account_id, valuation_date, valuation_at, marks):
+        """Value only the persisted open positions from same-session MKD evidence."""
+        day = date.fromisoformat(valuation_date)
+        instant = _instant(valuation_at, "valuation_at")
+        if instant.date() != day or not isinstance(marks, list):
+            raise ValueError("valuation date/time and mark list are required")
         with self.connection.transaction():
             with self.connection.cursor() as cur:
-                cur.execute("SELECT cash FROM lg_paper_account WHERE account_id=%s FOR UPDATE",(account_id,))
-                row=cur.fetchone()
+                cur.execute("SELECT cash FROM lg_paper_account WHERE account_id=%s FOR UPDATE",
+                            (account_id,))
+                row = cur.fetchone()
                 if not row:
                     raise ValueError("paper account does not exist")
-                cash=Decimal(row[0])
+                cash = Decimal(row[0])
+                cur.execute("""SELECT instrument_id,currency,quantity FROM lg_paper_position
+                    WHERE account_id=%s ORDER BY instrument_id FOR UPDATE""", (account_id,))
+                positions = {str(r[0]): (r[1], int(r[2])) for r in cur.fetchall()}
+                mark_map = {}
+                total = cash
+                stored_marks = []
+                for mark in marks:
+                    if not isinstance(mark, dict):
+                        raise ValueError("each mark must be an object")
+                    instrument = str(mark.get("instrument_id", ""))
+                    if instrument in mark_map or instrument not in positions:
+                        raise ValueError("duplicate or unexpected instrument mark")
+                    currency, quantity = positions[instrument]
+                    if mark.get("currency") != currency:
+                        raise ValueError("mark currency does not match open position")
+                    evidence = mark.get("evidence")
+                    if not isinstance(evidence, dict) or evidence.get("source") != "MKD_OBSERVED" or evidence.get("quality_status") != "staged_unverified":
+                        raise ValueError("mark requires staged MKD provenance")
+                    for key in ("provider","market_date","published_at","observed_at",
+                                "expected_sessions_after_market"):
+                        if not evidence.get(key):
+                            raise ValueError("mark provenance is incomplete")
+                    market_day = date.fromisoformat(evidence["market_date"])
+                    published = _instant(evidence["published_at"], "published_at")
+                    observed = _instant(evidence["observed_at"], "observed_at")
+                    if market_day > day or published > observed or observed > instant or observed.date() < market_day:
+                        raise ValueError("mark is future or temporally inconsistent")
+                    sessions = evidence["expected_sessions_after_market"]
+                    if not isinstance(sessions,list):
+                        raise ValueError("expected exchange sessions must be a list")
+                    scheduled = [date.fromisoformat(item) for item in sessions]
+                    if any(item <= market_day or item > day for item in scheduled):
+                        raise ValueError("invalid expected-session provenance")
+                    if any(market_day < item <= day for item in scheduled):
+                        raise ValueError("mark is stale by the instrument calendar")
+                    price = _decimal(mark.get("price"), "mark price")
+                    if price <= 0 or evidence.get("market_price") is None or price != _decimal(evidence["market_price"], "evidence market price"):
+                        raise ValueError("mark price does not match MKD evidence")
+                    fx = _decimal(mark.get("eur_per_unit",1),"eur_per_unit")
+                    if fx <= 0 or (currency == "EUR" and fx != 1):
+                        raise ValueError("invalid mark FX")
+                    if currency == "USD":
+                        if evidence.get("fx_source") != "ECB" or not evidence.get("fx_date") or not evidence.get("fx_observed_at"):
+                            raise ValueError("USD mark requires dated ECB FX provenance")
+                        fx_day=date.fromisoformat(evidence["fx_date"])
+                        fx_observed=_instant(evidence["fx_observed_at"],"fx_observed_at")
+                        if fx_day>day or fx_observed>instant:
+                            raise ValueError("FX mark is future")
+                    mark_map[instrument] = True
+                    total += price * quantity * fx
+                    stored_marks.append({
+                        "instrument_id": instrument, "currency": currency,
+                        "quantity": quantity, "price": str(price),
+                        "eur_per_unit": str(fx), "evidence": evidence,
+                    })
+                if set(mark_map) != set(positions):
+                    raise ValueError("every open position requires exactly one MKD mark")
                 cur.execute("""INSERT INTO lg_paper_valuation(account_id,valuation_date,cash_eur,equity_eur,evidence)
                     VALUES (%s,%s,%s,%s,%s::jsonb)
                     ON CONFLICT(account_id,valuation_date) DO NOTHING""",
-                    (account_id,valuation_date,cash,value,json.dumps(evidence,allow_nan=False)))
-                cur.execute("SELECT cash_eur,equity_eur FROM lg_paper_valuation WHERE account_id=%s AND valuation_date=%s",
-                            (account_id,valuation_date))
+                    (account_id,day,cash,total,json.dumps(stored_marks,allow_nan=False)))
+                cur.execute("""SELECT cash_eur,equity_eur FROM lg_paper_valuation
+                    WHERE account_id=%s AND valuation_date=%s""",(account_id,day))
                 stored=cur.fetchone()
-                if Decimal(stored[0]) != cash or Decimal(stored[1]) != value:
+                if Decimal(stored[0]) != cash or Decimal(stored[1]) != total:
                     raise ValueError("valuation date already recorded with different values")
-                return {"cash_eur":str(cash),"equity_eur":str(value),"valuation_date":str(valuation_date)}
+                return {"cash_eur":str(cash),"equity_eur":str(total),
+                        "valuation_date":day.isoformat(),"marks":stored_marks}
