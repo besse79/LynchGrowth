@@ -56,6 +56,8 @@ form.addEventListener('submit',async e=>{
 });
 async function loadPaperStatus(){
   const target=document.getElementById('paper-status');
+  const title=target.querySelector('h2');
+  target.replaceChildren(title);
   try{
     const response=await fetch('/api/paper/status',{cache:'no-store'});
     const status=await response.json();
