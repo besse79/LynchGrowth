@@ -71,20 +71,29 @@ def screen(payload):
             price = float(row["close"])
             valuation_date = row["date"]
             price_evidence = {"price_source": "MKD_OBSERVED", "price_date": valuation_date,
+                              "price_quality": row["quality_status"],
+                              "price_provider": row.get("provider"),
+                              "price_published_at": row.get("published_at"),
+                              "price_first_available_at": row.get("first_available_at"),
                               "price_observed_at": row["observed_at"],
                               "mkd_instrument_id": doc["instrument_id"]}
         else:
             price = payload["price"]
             valuation_date = as_of
             price_evidence = {"price_source": "USER_SUPPLIED"}
-        rows = sec_annual_eps(companyfacts, currency, valuation_date)
+        # SEC Company Facts exposes filing dates, not intraday times. Exclude
+        # filings made on the valuation date to avoid after-close look-ahead.
+        fundamentals_as_of = (date.fromisoformat(valuation_date) - timedelta(days=1)).isoformat()
+        rows = sec_annual_eps(companyfacts, currency, fundamentals_as_of)
         result = evaluate_history(price, currency, valuation_date, rows)
     except (KeyError, TypeError, OverflowError) as exc:
         raise ValueError("invalid or missing request field") from exc
     # A transparent, deliberately narrow PEG score; no investment recommendation.
     peg = result.get("peg")
     score = None if peg is None else round(100 * (1 - min(peg, 2) / 2))
-    return {**result, **price_evidence, "requested_as_of": as_of, "score": score, "score_method": "PEG: 100 at 0, 50 at 1, 0 at 2 or above",
+    return {**result, **price_evidence, "requested_as_of": as_of,
+            "fundamentals_as_of": fundamentals_as_of,
+            "score": score, "score_method": "PEG: 100 at 0, 50 at 1, 0 at 2 or above",
             "source": "SEC Company Facts (user supplied)", "entity_name": companyfacts.get("entityName"),
             "cik": companyfacts.get("cik"), "annual_eps": rows,
             "certified": False, "paper_eligible": False,
