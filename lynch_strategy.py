@@ -107,8 +107,10 @@ def rank_candidate(candidate):
         if losses >= 1 and quarters >= 4 and leverage <= 2 and fcf > 0:
             score = max(0, min(100, 60 + 10 * min(losses, 3) + 5 * min(quarters-4, 4)))
     elif category == "asset_play":
-        nav, price, debt, shares = (_number(metrics,k,minimum=0) for k in
-            ("net_tangible_assets_per_share","market_price","net_debt","shares"))
+        nav = _number(metrics, "net_tangible_assets_per_share", minimum=0)
+        price = _number(metrics, "market_price", minimum=0)
+        debt = _number(metrics, "net_debt")
+        shares = _number(metrics, "shares", minimum=0)
         if shares > 0 and nav > 0 and price > 0 and price <= nav * 0.67 and debt <= 0:
             score = max(0, min(100, 100 * (1 - price / nav)))
 
