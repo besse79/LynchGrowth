@@ -36,7 +36,17 @@ class LynchCategoryRankingTests(unittest.TestCase):
         self.assertEqual(result["category"], "fast_grower")
         self.assertGreater(result["score"], 0)
         self.assertFalse(result["paper_eligible"])
+        self.assertFalse(result["simulation_candidate"])
         self.assertEqual(result["evidence"]["quality_status"], "staged_unverified")
+
+    def test_high_scoring_fast_grower_can_be_a_simulation_candidate_only(self):
+        row = self.candidate(metrics={
+            "eps_growth_pct": 30, "revenue_growth_pct": 20,
+            "stable_eps_years": 8, "peg": 0.2,
+        })
+        result = rank_candidate(row)
+        self.assertTrue(result["simulation_candidate"])
+        self.assertFalse(result["paper_eligible"])
 
     def test_unknown_category_is_not_guessed(self):
         result = rank_candidate(self.candidate("unknown"))
