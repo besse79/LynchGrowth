@@ -103,7 +103,7 @@ class AutomaticSecApiTests(unittest.TestCase):
             "as_of": "2025-03-01", "price": 50,
         })
         self.assertEqual(status, 400)
-        self.assertIn("either a CIK or Company Facts", result["error"])
+        self.assertIn("ticker/CIK or Company Facts", result["error"])
 
     def test_session_date_filing_is_excluded_for_same_day_valuation(self):
         result = screen({
