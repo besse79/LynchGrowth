@@ -53,7 +53,8 @@ def rank_candidate(candidate):
         return {"status": "EXCLUDED", "reason": "MARKET_DATA_NOT_PAPER_SIMULATION_ELIGIBLE",
                 "category": category, "paper_eligible": False, "score": None}
     for key in ("market_source", "market_date", "market_published_at",
-                "market_observed_at", "fundamentals_filed_at", "currency"):
+                "market_observed_at", "expected_sessions_after_market",
+                "fundamentals_filed_at", "currency"):
         if not evidence.get(key):
             return {"status": "EXCLUDED", "reason": "PROVENANCE_MISSING",
                     "missing_evidence": key, "category": category,
@@ -71,11 +72,23 @@ def rank_candidate(candidate):
     except (KeyError, TypeError, ValueError):
         return {"status": "EXCLUDED", "reason": "INVALID_PIT_DATES",
                 "category": category, "paper_eligible": False, "score": None}
-    if filed > as_of:
-        return {"status": "EXCLUDED", "reason": "FUNDAMENTALS_AFTER_AS_OF",
+    if filed >= as_of:
+        return {"status": "EXCLUDED", "reason": "FUNDAMENTALS_NOT_KNOWN_BEFORE_SESSION",
                 "category": category, "paper_eligible": False, "score": None}
-    if market_day > as_of or (as_of-market_day).days > 4:
-        return {"status": "EXCLUDED", "reason": "MARKET_DATA_FUTURE_OR_STALE",
+    sessions = evidence["expected_sessions_after_market"]
+    if not isinstance(sessions, list):
+        return {"status": "EXCLUDED", "reason": "MARKET_CALENDAR_MISSING",
+                "category": category, "paper_eligible": False, "score": None}
+    try:
+        scheduled = [date.fromisoformat(day) for day in sessions]
+    except (TypeError, ValueError):
+        return {"status": "EXCLUDED", "reason": "MARKET_CALENDAR_INVALID",
+                "category": category, "paper_eligible": False, "score": None}
+    if any(day <= market_day or day > as_of for day in scheduled):
+        return {"status": "EXCLUDED", "reason": "MARKET_CALENDAR_INVALID",
+                "category": category, "paper_eligible": False, "score": None}
+    if any(market_day < day <= as_of for day in scheduled):
+        return {"status": "EXCLUDED", "reason": "MARKET_DATA_STALE_BY_CALENDAR",
                 "category": category, "paper_eligible": False, "score": None}
 
     score = None
