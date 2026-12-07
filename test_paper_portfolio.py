@@ -83,7 +83,7 @@ class LynchPostgresPaperPortfolioTests(unittest.TestCase):
             import psycopg
         except ImportError:
             self.skipTest("psycopg is not installed")
-        connection = psycopg.connect(os.environ["BUFFETT_PAPER_TEST_DSN"])
+        connection = psycopg.connect(os.environ["LYNCH_PAPER_TEST_DSN"])
         self.addCleanup(connection.close)
         ledger = PostgresPaperLedger(connection)
         ledger.initialize()
