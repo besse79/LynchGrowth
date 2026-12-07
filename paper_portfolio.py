@@ -319,7 +319,7 @@ class PostgresPaperLedger:
                         raise ValueError("mark requires staged MKD provenance")
                     for key in ("provider","market_date","published_at","observed_at",
                                 "expected_sessions_after_market"):
-                        if not evidence.get(key):
+                        if key not in evidence or (key != "expected_sessions_after_market" and not evidence.get(key)):
                             raise ValueError("mark provenance is incomplete")
                     market_day = date.fromisoformat(evidence["market_date"])
                     published = _instant(evidence["published_at"], "published_at")
