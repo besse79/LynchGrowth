@@ -1,6 +1,30 @@
 # LynchGrowth
 
-A local, research-only PEG screen. Results use uncertified, user-supplied data and are not investment advice or eligible for paper or real orders. No data is stored, no database is accessed, and there are no order endpoints.
+A local, research-only PEG screen. SEC data collection is free and automatic only after
+a real SEC contact is configured. The application remains research-only: market data and
+issuer identity must be reviewed, no data is certified, and no PAPER or real order is enabled.
+
+## Configure the SEC contact for systemd
+
+The current LynchGrowth service has no SEC_USER_AGENT or EnvironmentFile configured.
+Automatic SEC requests therefore fail closed with HTTP 503; no provider request is made.
+
+After choosing your own contact, create ~/.config/lynchgrowth/sec.env and set
+SEC_USER_AGENT to an application name plus your real contact email. The token
+REPLACE_WITH_REAL_EMAIL is intentionally invalid and must not be used as-is.
+Set file permissions to 0600 and keep it out of Git.
+
+Install deploy/systemd/lynchgrowth-research.service.d/10-sec-contact.conf under
+~/.config/systemd/user/lynchgrowth-research.service.d/, run
+systemctl --user daemon-reload, then restart lynchgrowth-research.service.
+Check only the file path with systemctl --user show lynchgrowth-research.service
+-p EnvironmentFiles; never print environment values. The UI status endpoint
+/api/paper/status reports whether the SEC contact is usable.
+
+The drop-in reads the file optionally. Missing or malformed values keep the
+service in RESEARCH_ONLY and return HTTP 503 before SEC or MKD access.
+
+## Run
 
 ## Run
 
