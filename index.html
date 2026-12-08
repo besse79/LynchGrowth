@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LynchGrowth research</title><style>
-body{font:16px system-ui,sans-serif;max-width:850px;margin:2rem auto;padding:0 1rem;color:#182433;line-height:1.5}label{display:block;margin:1rem 0}input,select,textarea,button{font:inherit;padding:.5rem;box-sizing:border-box}textarea{width:100%;min-height:12rem}button{background:#174b72;color:white;border:0;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f5f8;padding:1rem}.notice{background:#fff4d6;padding:1rem}
+body{font:16px system-ui,sans-serif;max-width:850px;margin:2rem auto;padding:0 1rem;color:#182433;line-height:1.5}label{display:block;margin:1rem 0}input,select,textarea,button{font:inherit;padding:.5rem;box-sizing:border-box}textarea{width:100%;min-height:12rem}button{background:#174b72;color:white;border:0;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f5f8;padding:1rem}.notice{background:#fff4d6;padding:1rem}#lynch-profile{border:1px solid #ccd7e0;border-radius:.5rem;padding:1rem;margin:1.5rem 0}#profile-evidence{display:grid;grid-template-columns:minmax(10rem,1fr) 2fr;gap:.25rem .75rem}#profile-evidence dt{font-weight:600}#profile-evidence dd{margin:0;overflow-wrap:anywhere}
 </style></head><body><h1>LynchGrowth research</h1>
 <p class="notice">Research only. MKD prices are staged_unverified, SEC data are not certified, and results are not eligible for PAPER or real orders.</p>
 <section id="paper-status" aria-live="polite">
@@ -17,13 +17,49 @@ body{font:16px system-ui,sans-serif;max-width:850px;margin:2rem auto;padding:0 1
 <label>As of <input id="asof" type="date" required></label>
 <label>SEC Company Facts JSON (required when no CIK)<input id="facts" type="file" accept=".json,application/json" required></label>
 <button>Run research screen</button></form>
-<h2>Result</h2><p id="peg" aria-live="polite"></p><pre id="result" aria-live="polite">No screen run yet.</pre>
+<section id="lynch-profile" aria-live="polite" aria-labelledby="lynch-profile-title">
+<h2 id="lynch-profile-title">Lynch growth profile</h2><p id="profile-summary">No SEC profile available yet.</p>
+<dl id="profile-evidence"></dl><p id="profile-disclaimer">Research description only; no signal, PAPER eligibility, or order is produced.</p>
+</section>
+<h2>Result details</h2><p id="peg" aria-live="polite"></p><pre id="result" aria-live="polite">No screen run yet.</pre>
 <script>
 const form=document.getElementById('form'), result=document.getElementById('result');
 const cik=document.getElementById('cik'), ticker=document.getElementById('ticker');
 const facts=document.getElementById('facts'), mkd=document.getElementById('mkd');
 const price=document.getElementById('price'), peg=document.getElementById('peg');
+const profileSummary=document.getElementById('profile-summary');
+const profileEvidence=document.getElementById('profile-evidence');
 document.getElementById('asof').value=new Date().toISOString().slice(0,10);
+const categoryLabels={SLOW_GROWER:'Slow grower',STALWART:'Stalwart',FAST_GROWER:'Fast grower',
+  CYCLICAL:'Cyclical',TURNAROUND:'Turnaround',DECLINING:'Declining',UNCLASSIFIED:'Unclassified'};
+function showProfile(data){
+  profileEvidence.replaceChildren();
+  const profile=data?.lynch_profile;
+  if(!profile){profileSummary.textContent='SEC growth profile was not returned.';return;}
+  const category=categoryLabels[profile.category]||'Not classified';
+  profileSummary.textContent=profile.status==='AVAILABLE'
+    ?'Category: '+category+' · point-in-time cutoff: '+(data.fundamentals_as_of||profile.as_of)
+    :'Category unavailable: '+(profile.reason||'SEC facts are incomplete or inconsistent')
+      +' · cutoff: '+(data.fundamentals_as_of||profile.as_of||'unavailable');
+  const latest=profile.latest;
+  const entries=[
+    ['Data source',profile.source||data.source||'SEC Company Facts'],
+    ['EPS CAGR',typeof profile.eps_cagr==='number'?(100*profile.eps_cagr).toFixed(2)+' %':'Unavailable'],
+    ['Revenue CAGR',typeof profile.revenue_cagr==='number'?(100*profile.revenue_cagr).toFixed(2)+' %':'Unavailable'],
+    ['Growth consistency score',profile.growth_consistency_score==null?'Unavailable':profile.growth_consistency_score+'/100'],
+    ['Fiscal period',latest?latest.period_start+' to '+latest.period_end:'Unavailable'],
+    ['SEC filing date',latest?.filed||'Unavailable'],
+    ['SEC accession',latest?.accession||'Unavailable'],
+    ['Filing provenance',profile.provenance_complete?'Complete':'Incomplete'],
+  ];
+  for(const [label,value] of entries){
+    const term=document.createElement('dt'),description=document.createElement('dd');
+    term.textContent=label;description.textContent=value;
+    profileEvidence.append(term,description);
+  }
+  document.getElementById('profile-disclaimer').textContent=
+    'Descriptive SEC research only. This profile does not generate a signal or make the instrument PAPER eligible.';
+}
 function updateInputs(){
   const hasCik=Boolean(cik.value.trim()), hasTicker=Boolean(ticker.value.trim());
   const automatic=hasCik||hasTicker, fromMkd=Boolean(mkd.value.trim());
@@ -37,7 +73,7 @@ ticker.addEventListener('input',updateInputs);
 mkd.addEventListener('input',updateInputs);
 form.addEventListener('submit',async e=>{
   e.preventDefault();
-  peg.textContent=''; result.textContent='Running…';
+  peg.textContent=''; result.textContent='Running…'; profileSummary.textContent='Calculating the SEC point-in-time profile…'; profileEvidence.replaceChildren();
   try{
     const body={
       currency:document.getElementById('currency').value,
@@ -51,8 +87,9 @@ form.addEventListener('submit',async e=>{
     const response=await fetch('/api/screen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const data=await response.json();
     if(response.ok)peg.textContent='PEG '+(data.peg==null?'unavailable':data.peg.toFixed(2));
+    showProfile(data);
     result.textContent=JSON.stringify(data,null,2);
-  }catch(error){result.textContent='Unable to run screen: '+error.message}
+  }catch(error){profileSummary.textContent='SEC growth profile unavailable.';profileEvidence.replaceChildren();result.textContent='Unable to run screen: '+error.message}
 });
 async function loadPaperStatus(){
   const target=document.getElementById('paper-status');
