@@ -10,11 +10,20 @@ from urllib.request import Request, urlopen
 SEC_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 
 
+def validate_user_agent(user_agent):
+    """Validate an explicit SEC contact before any request."""
+    if not isinstance(user_agent, str):
+        raise ValueError("SEC_USER_AGENT must contain an application name and contact email")
+    normalized = user_agent.strip()
+    if not normalized or "@" not in normalized or len(normalized) < 12:
+        raise ValueError("SEC_USER_AGENT must contain an application name and contact email")
+    return normalized
+
+
 def fetch_companyfacts(cik, user_agent, cache_dir, opener=urlopen):
     if type(cik) is not int or not 1 <= cik <= 9_999_999_999:
         raise ValueError("CIK must be an integer between 1 and 9999999999")
-    if not isinstance(user_agent, str) or "@" not in user_agent or len(user_agent.strip()) < 12:
-        raise ValueError("SEC_USER_AGENT must identify the requester with a contact email")
+    user_agent = validate_user_agent(user_agent)
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     target = cache_dir / f"CIK{cik:010d}.json"
@@ -52,8 +61,7 @@ def resolve_cik(ticker, user_agent, cache_dir, opener=urlopen, now=None):
     ticker = ticker.strip().upper()
     if not re.fullmatch(r"[A-Z0-9][A-Z0-9.-]{0,14}", ticker):
         raise ValueError("invalid ticker")
-    if not isinstance(user_agent, str) or "@" not in user_agent or len(user_agent.strip()) < 12:
-        raise ValueError("SEC_USER_AGENT must identify the requester with a contact email")
+    user_agent = validate_user_agent(user_agent)
 
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)

@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from sec_download import fetch_companyfacts, resolve_cik
+from sec_download import fetch_companyfacts, resolve_cik, validate_user_agent
 
 from research import screen
 
@@ -38,8 +38,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_bytes(200, PAGE.read_bytes(), "text/html; charset=utf-8")
         elif path == "/api/paper/status":
             reasons = []
-            if not os.getenv("SEC_USER_AGENT", "").strip():
-                reasons.append("SEC_USER_AGENT contact is not configured; automatic SEC is fail-closed.")
+            try:
+                validate_user_agent(os.getenv("SEC_USER_AGENT"))
+            except ValueError:
+                reasons.append(
+                    "SEC_USER_AGENT is missing or invalid; configure ~/.config/lynchgrowth/sec.env "
+                    "with your own SEC contact. Automatic SEC remains fail-closed."
+                )
             reasons.extend((
                 "No persistent PAPER PostgreSQL ledger is connected to this service.",
                 "Ticker-to-issuer and MKD UUID identity confirmation is still required.",
@@ -79,9 +84,12 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("provide either a ticker/CIK or Company Facts JSON, not both")
                 if not payload.get("mkd_instrument_id"):
                     raise ValueError("automatic SEC screens require an explicit MKD instrument UUID")
-                user_agent = os.getenv("SEC_USER_AGENT", "").strip()
-                if not user_agent:
-                    raise SECConfigurationError("SEC_USER_AGENT is not configured")
+                try:
+                    user_agent = validate_user_agent(os.getenv("SEC_USER_AGENT"))
+                except ValueError as exc:
+                    raise SECConfigurationError(
+                        f"{exc}; configure ~/.config/lynchgrowth/sec.env with your own SEC contact"
+                    ) from exc
                 cache_dir = os.getenv(
                     "SEC_CACHE_DIR",
                     str(Path.home() / ".cache" / "lynchgrowth" / "sec"),
