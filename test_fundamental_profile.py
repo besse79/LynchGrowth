@@ -9,7 +9,7 @@ def synthetic_facts():
     eps, revenue = [], []
     for i, year in enumerate(range(2020, 2024)):
         start, end = f"{year}-01-01", f"{year}-12-31"
-        filed, accession = f"{year + 1}-02-15", f"SYNTHETIC-{year}"
+        filed, accession = f"{year + 1}-02-15", f"0000001234-{year + 1 - 2000:02d}-{i + 1:06d}"
         eps.append({"start": start, "end": end, "filed": filed, "form": "10-K",
                     "fp": "FY", "accn": accession, "val": 1.0 + 0.15 * i})
         revenue.append({"start": start, "end": end, "filed": filed, "form": "10-K",
@@ -26,7 +26,7 @@ class LynchFundamentalProfileTests(unittest.TestCase):
         self.assertEqual(result["status"], "AVAILABLE")
         self.assertEqual(result["category"], "SLOW_GROWER")
         self.assertEqual(result["growth_consistency_score"], 100)
-        self.assertEqual(result["latest"]["accession"], "SYNTHETIC-2023")
+        self.assertEqual(result["latest"]["accession"], "0000001234-24-000004")
         self.assertTrue(result["provenance_complete"])
         self.assertFalse(result["paper_eligible"])
         self.assertFalse(result["signal_generated"])
