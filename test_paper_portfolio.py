@@ -7,6 +7,7 @@ from uuid import uuid4
 from paper_portfolio import (
     PostgresPaperLedger, qualify_evidence, size_long_position, simulate_long_cycle,
 )
+from lynch_strategy import rank_candidate
 
 
 def evidence(day="2026-12-01", currency="EUR", market_price=10):
@@ -117,7 +118,7 @@ class LynchPostgresPaperPortfolioTests(unittest.TestCase):
         self.assertFalse(result["paper_enabled"])
         self.assertFalse(result["paper_eligible"])
 
-    def test_account_fill_mark_and_sell_are_persistent_and_idempotent(self):
+    def test_frozen_strategy_fixture_drives_isolated_buy_mark_sell_cycle(self):
         try:
             import psycopg
         except ImportError:
@@ -131,50 +132,76 @@ class LynchPostgresPaperPortfolioTests(unittest.TestCase):
         self.assertEqual(ledger.ensure_account(account)["cash_eur"], "500.00")
         self.assertEqual(ledger.ensure_account(account)["cash_eur"], "500.00")
 
-        strategy = {
-            "status": "RESEARCH_RANKED", "simulation_candidate": True,
-            "category": "fast_grower", "score": 85,
-        }
+        # Frozen, synthetic fixture shaped like strategy inputs. It exists only
+        # in this isolated test and is never read by the daily scanner/runtime.
+        signal_at = "2026-12-01T20:00:00Z"
+        ranked = rank_candidate({
+            "category": "fast_grower", "as_of": "2026-12-01",
+            "metrics": {"eps_growth_pct": 25, "revenue_growth_pct": 20,
+                        "stable_eps_years": 8, "peg": 0.1},
+            "evidence": {"quality_status": "staged_unverified",
+                         "market_source": "MKD_OBSERVED", "market_date": "2026-12-01",
+                         "market_published_at": "2026-12-01T21:00:00Z",
+                         "market_observed_at": "2026-12-01T21:01:00Z",
+                         "expected_sessions_after_market": [],
+                         "fundamentals_filed_at": "2026-11-30", "currency": "EUR"},
+        })
+        self.assertEqual(ranked["status"], "RESEARCH_RANKED")
+        self.assertTrue(ranked["simulation_candidate"])
+        strategy = {key: ranked[key] for key in
+                    ("status", "simulation_candidate", "category", "score")}
+        cycle = simulate_long_cycle(
+            signal_at=signal_at,
+            bars=[{"date": "2026-12-01", "close": 10},
+                  {"date": "2026-12-02", "close": 10},
+                  {"date": "2026-12-03", "close": 8.5},
+                  {"date": "2026-12-04", "close": 8}],
+            stop_price=9,
+        )
+        self.assertEqual((cycle["status"], cycle["entry_date"], cycle["exit_date"]),
+                         ("CLOSED", "2026-12-02", "2026-12-04"))
+        self.assertEqual(cycle["exit_reason"], "STOP")
+        buy_evidence = evidence("2026-12-02", market_price=10)
         with self.assertRaisesRegex(ValueError, "Lynch category simulation signal"):
             ledger.apply_fill(
                 account_id=account, instrument_id=instrument, side="BUY", quantity=5,
                 price="10", currency="EUR", idempotency_key=account + ":NO-SIGNAL",
-                signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
-                stop_price="9", evidence=evidence(),
+                signal_at=signal_at, executed_at="2026-12-02T21:05:00Z",
+                stop_price="9", evidence=buy_evidence,
             )
         buy = ledger.apply_fill(
             account_id=account, instrument_id=instrument, side="BUY", quantity=5,
             price="10", currency="EUR", idempotency_key=account + ":BUY",
-            signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
-            stop_price="9", evidence=evidence(), strategy_evidence=strategy,
+            signal_at=signal_at, executed_at="2026-12-02T21:05:00Z",
+            stop_price="9", evidence=buy_evidence, strategy_evidence=strategy,
         )
         self.assertEqual(buy["status"], "RECORDED")
         duplicate = ledger.apply_fill(
             account_id=account, instrument_id=instrument, side="BUY", quantity=5,
             price="10", currency="EUR", idempotency_key=account + ":BUY",
-            signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
-            stop_price="9", evidence=evidence(), strategy_evidence=strategy,
+            signal_at=signal_at, executed_at="2026-12-02T21:05:00Z",
+            stop_price="9", evidence=buy_evidence, strategy_evidence=strategy,
         )
         self.assertEqual(duplicate["status"], "DUPLICATE")
         mark = {
-            "instrument_id": str(instrument), "currency": "EUR", "price": "10.1",
-            "evidence": evidence("2026-12-02", market_price=10.1),
+            "instrument_id": str(instrument), "currency": "EUR", "price": "8.5",
+            "evidence": evidence("2026-12-03", market_price=8.5),
         }
         first_mark = ledger.mark_to_market(
-            account_id=account, valuation_date="2026-12-02",
-            valuation_at="2026-12-02T21:05:00Z", marks=[mark],
+            account_id=account, valuation_date="2026-12-03",
+            valuation_at="2026-12-03T21:05:00Z", marks=[mark],
         )
         second_mark = ledger.mark_to_market(
-            account_id=account, valuation_date="2026-12-02",
-            valuation_at="2026-12-02T21:05:00Z", marks=[mark],
+            account_id=account, valuation_date="2026-12-03",
+            valuation_at="2026-12-03T21:05:00Z", marks=[mark],
         )
         self.assertEqual(first_mark, second_mark)
         sell_args = dict(
             account_id=account, instrument_id=instrument, side="SELL", quantity=5,
-            price="11", currency="EUR", idempotency_key=account + ":SELL",
-            signal_at="2026-12-02T20:00:00Z", executed_at="2026-12-02T21:05:00Z",
-            stop_price=None, evidence=evidence("2026-12-02", market_price=11),
-            exit_reason="STOP",
+            price="8", currency="EUR", idempotency_key=account + ":SELL",
+            signal_at="2026-12-03T20:00:00Z", executed_at="2026-12-04T21:05:00Z",
+            stop_price=None, evidence=evidence("2026-12-04", market_price=8),
+            exit_reason=cycle["exit_reason"],
         )
         self.assertEqual(ledger.apply_fill(**sell_args)["status"], "RECORDED")
         self.assertEqual(ledger.apply_fill(**sell_args)["status"], "DUPLICATE")
@@ -187,7 +214,7 @@ class LynchPostgresPaperPortfolioTests(unittest.TestCase):
             positions = cur.fetchone()[0]
         self.assertEqual(trades, 2)
         self.assertEqual(positions, 0)
-        self.assertGreater(cash, Decimal("500"))
+        self.assertLess(cash, Decimal("500"))
 
     def test_concurrent_duplicate_buy_has_one_persistent_fill(self):
         import psycopg
