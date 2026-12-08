@@ -11,15 +11,28 @@ from test_fundamental_profile import synthetic_facts
 INSTRUMENT_ID = "00000000-0000-0000-0000-000000000123"
 
 
-def market_doc(day="2026-12-07", expected_sessions=None):
-    return {"instrument_id": INSTRUMENT_ID, "paper_eligible": False,
-            "point_in_time_verified": False, "items": [{
-                "date": day, "close": 42.5, "currency": "USD",
+def market_doc(omit_latest=False, omit_field=None):
+    # Frozen NYSE-session fixture for Nov 24–Dec 7, 2026 (Thanksgiving excluded).
+    days = ["2026-11-24", "2026-11-25", "2026-11-27", "2026-11-30",
+            "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07"]
+    if omit_latest:
+        days.pop()
+    items = []
+    for day in days:
+        item = {"date": day, "close": 42.5, "currency": "USD",
                 "quality_status": "staged_unverified", "provider": "yahoo",
-                "revision": 1, "source_version": "test-only-contract-v1",
-                "published_at": f"{day}T21:30:00Z", "observed_at": f"{day}T22:00:00Z",
-                "expected_sessions_after_market": expected_sessions or [],
-            }]}
+                "revision": 1, "published_at": f"{day}T21:30:00Z",
+                "first_available_at": f"{day}T22:00:00Z",
+                "observed_at": f"{day}T22:00:00Z", "ingested_at": f"{day}T22:01:00Z"}
+        if omit_field:
+            item.pop(omit_field, None)
+        items.append(item)
+    return {"instrument_id": INSTRUMENT_ID, "paper_eligible": False,
+            "point_in_time_verified": False,
+            "instrument_identity": {"instrument_id": INSTRUMENT_ID, "provider": "yahoo",
+                "symbol": "SYNTH", "mic": "XNAS", "currency": "USD",
+                "valid_from": "2020-01-01", "valid_to": None},
+            "items": items}
 
 
 class DailyPipelineTests(unittest.TestCase):
@@ -81,22 +94,21 @@ class DailyPipelineTests(unittest.TestCase):
         result = run_daily_scan(
             self.universe, as_of=self.as_of, sec_user_agent="QA Research qa@example.com",
             cache_dir="/tmp/unused", resolver=self.resolve, sec_fetcher=self.sec,
-            market_reader=lambda *a, **k: market_doc(expected_sessions=["2026-12-08"]),
+            market_reader=lambda *a, **k: market_doc(omit_latest=True),
         )
         self.assertEqual(result["excluded"][0]["reason"],
-                         "MKD_OBSERVATION_STALE_BY_CALENDAR")
+                         "MKD_EXPECTED_SESSIONS_MISSING:2026-12-07")
         self.assertEqual(self.calls, [("resolve", "SYNTH")])
 
     def test_incomplete_mkd_source_contract_is_excluded_before_sec_facts(self):
-        doc = market_doc()
-        del doc["items"][0]["source_version"]
+        doc = market_doc(omit_field="revision")
         result = run_daily_scan(
             self.universe, as_of=self.as_of, sec_user_agent="QA Research qa@example.com",
             cache_dir="/tmp/unused", resolver=self.resolve, sec_fetcher=self.sec,
             market_reader=lambda *a, **k: doc,
         )
         self.assertEqual(result["excluded"][0]["reason"],
-                         "MKD_PROVENANCE_INCOMPLETE:source_version")
+                         "MKD_BAR_PROVENANCE_INCOMPLETE:revision")
         self.assertEqual(self.calls, [("resolve", "SYNTH")])
 
     def test_persisted_report_keeps_history_and_latest_copy(self):

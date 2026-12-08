@@ -1,1 +1,2 @@
 psycopg[binary]>=3.2,<4
+exchange-calendars>=4.5,<5

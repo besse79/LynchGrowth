@@ -48,10 +48,12 @@ des modèles à installer après déploiement contrôlé; elles ne sont ni copi�
 activées par ce changement. Le mode demeure `RESEARCH_ONLY`, sans création de
 compte ni écriture de transactions.
 
-Le contrat MKD actuellement déployé ne retourne pas fournisseur, révision, version
-source, heure de publication ni séances attendues. Le scan rejette ces lignes
-avec `MKD_PROVENANCE_INCOMPLETE` jusqu'à évolution du contrat; il ne complète pas
-ces champs par déduction.
+Le scan exige le contrat MKD enrichi: identité courante explicite et, par barre,
+fournisseur, révision, publication, première disponibilité, ingestion et qualité.
+Il dérive les séances avec `exchange-calendars` selon le MIC et exclut une série
+incomplète, une identité divergente, une révision dupliquée ou tout temps futur.
+Le contrat actuellement servi peut ne pas contenir ces champs; dans ce cas la
+ligne reste rejetée avec son motif et aucune donnée n'est déduite.
 
 Requires Python 3. Run `python3 server.py` and open http://127.0.0.1:8000. Paste an SEC Company Facts JSON document, enter a positive price, select USD or EUR, and set an evaluation date. SEC Company Facts are available free from `https://data.sec.gov/api/xbrl/companyfacts/CIK##########.json` (ten-digit CIK). Obtain the JSON separately according to the SEC's access policy; the application makes no external requests. Use a price in the same currency and appropriate for the evaluation date. No FX conversion is performed.
 
