@@ -7,6 +7,7 @@ on:
       - 'lynch_strategy.py'
       - 'test_paper_portfolio.py'
       - 'test_lynch_strategy.py'
+      - 'requirements-runtime.txt'
       - '.github/workflows/paper-postgres.yml'
   push:
     branches: [feature/paper-portfolio-engine]
@@ -44,5 +45,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install 'psycopg[binary]>=3.2,<4'
+      - run: python -m pip install -r requirements-runtime.txt
+      - run: python -c 'import psycopg; assert psycopg.__version__.split(".")[0] == "3"'
       - run: python -m unittest -v test_paper_portfolio test_lynch_strategy
