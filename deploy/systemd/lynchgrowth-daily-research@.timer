@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule LynchGrowth daily research scan for release %i
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 03:15:00 Europe/Paris
+Persistent=true
+Unit=lynchgrowth-daily-research@%i.service
+
+[Install]
+WantedBy=timers.target

@@ -117,7 +117,7 @@ class LynchPostgresPaperPortfolioTests(unittest.TestCase):
         self.assertFalse(result["paper_enabled"])
         self.assertFalse(result["paper_eligible"])
 
-    def test_account_fill_mark_and_sell_are_persistent_and_idempotent(self):
+    def test_frozen_fixture_end_to_end_buy_mark_sell_is_idempotent(self):
         try:
             import psycopg
         except ImportError:

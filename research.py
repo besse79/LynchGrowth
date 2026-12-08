@@ -180,7 +180,7 @@ def sec_annual_eps(companyfacts, currency, as_of):
             for end, (filed, value) in sorted(selected.items())]
 
 
-def screen(payload):
+def screen(payload, *, market_reader=observed_history, clock=None):
     if not isinstance(payload, dict):
         raise ValueError("request must be an object")
     try:
@@ -191,9 +191,9 @@ def screen(payload):
             raise ValueError("invalid evaluation date")
         instrument_id = payload.get("mkd_instrument_id")
         if instrument_id:
-            now = datetime.now(timezone.utc)
+            now = clock() if clock is not None else datetime.now(timezone.utc)
             observed_at = min(now, datetime.combine(cutoff, time.max, timezone.utc))
-            doc = observed_history(
+            doc = market_reader(
                 instrument_id, currency=currency, start=cutoff-timedelta(days=10),
                 end=cutoff-timedelta(days=1), as_of=observed_at,
             )

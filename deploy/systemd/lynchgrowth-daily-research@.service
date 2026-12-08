@@ -1,0 +1,16 @@
+[Unit]
+Description=LynchGrowth daily SEC and MKD research scan for release %i
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/trading-factory-closure/lynchgrowth/releases/%i
+EnvironmentFile=-%h/.config/lynchgrowth/sec.env
+Environment=LYNCHGROWTH_UNIVERSE=%h/.config/lynchgrowth/universe.json
+Environment=LYNCHGROWTH_REPORT_DIR=%h/.local/state/lynchgrowth/daily-research
+ExecStart=/usr/bin/python3 -B -m daily_pipeline
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.cache/lynchgrowth %h/.local/state/lynchgrowth
