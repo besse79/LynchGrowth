@@ -71,6 +71,13 @@ class SecTickerResolutionTests(unittest.TestCase):
             self.assertTrue(cached["mapping_cached"])
             self.assertEqual(cached["cik"], 320193)
 
+    def test_invalid_contact_rejected_before_cache_or_network(self):
+        with tempfile.TemporaryDirectory() as cache:
+            with self.assertRaisesRegex(ValueError,"SEC_USER_AGENT"):
+                resolve_cik("AAPL","LynchGrowth Research REPLACE_WITH_REAL_EMAIL",cache,
+                            opener=lambda *_args,**_kwargs:self.fail("invalid config must fail before network"))
+            self.assertEqual(list(Path(cache).iterdir()),[])
+
     def test_ambiguous_or_unknown_ticker_is_rejected(self):
         ambiguous = json.dumps({
             "0": {"cik_str": 1, "ticker": "ABC", "title": "First"},
@@ -121,6 +128,26 @@ class SecTickerResolutionTests(unittest.TestCase):
         self.assertEqual(result["issuer_link_status"], "MANUAL_CONFIRMATION_REQUIRED")
         self.assertIn("MKD UUID", result["issuer_link_warning"])
         self.assertFalse(result["paper_eligible"])
+
+    def test_invalid_contact_fails_closed_before_sec_or_mkd_requests(self):
+        payload={"ticker":"AAPL","mkd_instrument_id":"00000000-0000-0000-0000-000000000001",
+                 "currency":"USD","as_of":"2025-03-01"}
+        with patch.dict(os.environ,{"SEC_USER_AGENT":"invalid"}):
+            with patch("server.resolve_cik") as resolve:
+                with patch("server.fetch_companyfacts") as fetch:
+                    status,result=call_post("/api/screen",payload)
+        self.assertEqual(status,503)
+        self.assertIn("~/.config/lynchgrowth/sec.env",result["error"])
+        resolve.assert_not_called()
+        fetch.assert_not_called()
+
+    def test_status_explains_malformed_sec_contact(self):
+        with patch.dict(os.environ,{"SEC_USER_AGENT":"invalid"}):
+            status,body=call_get("/api/paper/status")
+        self.assertEqual(status,200)
+        result=json.loads(body)
+        self.assertTrue(any("SEC_USER_AGENT is missing or invalid" in reason
+                            for reason in result["ineligibility_reasons"]))
 
     def test_automatic_lookup_requires_mkd_uuid(self):
         with patch.dict(os.environ, {"SEC_USER_AGENT": "LynchGrowth Research qa@example.com"}):
