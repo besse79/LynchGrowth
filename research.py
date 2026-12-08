@@ -1,6 +1,7 @@
 """Transform supplied SEC Company Facts into an explicitly uncertified screen."""
 from datetime import date, datetime, time, timedelta, timezone
 from math import expm1, isfinite, log
+import re
 
 from lynchgrowth import evaluate_history
 from mkd_observations import observed_history
@@ -11,6 +12,7 @@ _LYNCH_REVENUE_TAGS = (
     "Revenues",
 )
 _LYNCH_FORMS = {"10-K", "10-K/A"}
+_SEC_ACCESSION = re.compile(r"^[0-9]{10}-[0-9]{2}-[0-9]{6}$")
 
 
 def _annual_provenance_facts(companyfacts, tags, unit, cutoff):
@@ -35,7 +37,7 @@ def _annual_provenance_facts(companyfacts, tags, unit, cutoff):
             if not 330 <= (end-start).days <= 400 or filed < end or filed > cutoff or end > cutoff:
                 continue
             accession = row.get("accn")
-            if not isinstance(accession, str) or not accession.strip():
+            if not isinstance(accession, str) or not _SEC_ACCESSION.fullmatch(accession):
                 accession = None
             value = row.get("val")
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
