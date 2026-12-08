@@ -207,15 +207,21 @@ def screen(payload):
             price = payload["price"]
             valuation_date = as_of
             price_evidence = {"price_source": "USER_SUPPLIED"}
-        rows = sec_annual_eps(companyfacts, currency, valuation_date)
+        price_day = date.fromisoformat(valuation_date)
+        # Company Facts has filing dates but no publication times. Excluding
+        # the full price session is conservative and prevents same-day lookahead.
+        fundamentals_cutoff = price_day - timedelta(days=1)
+        rows = sec_annual_eps(companyfacts, currency, fundamentals_cutoff.isoformat())
         result = evaluate_history(price, currency, valuation_date, rows)
     except (KeyError, TypeError, OverflowError) as exc:
         raise ValueError("invalid or missing request field") from exc
     # A transparent, deliberately narrow PEG score; no investment recommendation.
     peg = result.get("peg")
     score = None if peg is None else round(100 * (1 - min(peg, 2) / 2))
-    profile = lynch_profile(companyfacts, currency, valuation_date)
-    return {**result, **price_evidence, "requested_as_of": as_of, "score": score, "score_method": "PEG: 100 at 0, 50 at 1, 0 at 2 or above",
+    profile = lynch_profile(companyfacts, currency, fundamentals_cutoff.isoformat())
+    return {**result, **price_evidence, "requested_as_of": as_of,
+            "fundamentals_as_of": fundamentals_cutoff.isoformat(),
+            "score": score, "score_method": "PEG: 100 at 0, 50 at 1, 0 at 2 or above",
             "source": "SEC Company Facts (user supplied)", "entity_name": companyfacts.get("entityName"),
             "cik": companyfacts.get("cik"), "annual_eps": rows,
             "lynch_profile": profile,
