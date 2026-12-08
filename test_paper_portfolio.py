@@ -84,6 +84,39 @@ class PaperPortfolioUnitTests(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("LYNCH_PAPER_TEST_DSN"), "isolated PostgreSQL DSN not configured")
 class LynchPostgresPaperPortfolioTests(unittest.TestCase):
+    def test_read_status_is_read_only_and_returns_only_persisted_values(self):
+        try:
+            import psycopg
+        except ImportError:
+            self.skipTest("psycopg is not installed")
+        connection = psycopg.connect(os.environ["LYNCH_PAPER_TEST_DSN"])
+        self.addCleanup(connection.close)
+        ledger = PostgresPaperLedger(connection)
+        ledger.initialize()
+        account = "status-" + str(uuid4())
+        ledger.ensure_account(account)
+        with connection.cursor() as cur:
+            cur.execute("SELECT count(*) FROM lg_paper_trade WHERE account_id=%s", (account,))
+            trades_before = cur.fetchone()[0]
+            cur.execute("SELECT count(*) FROM lg_paper_valuation WHERE account_id=%s", (account,))
+            valuations_before = cur.fetchone()[0]
+        connection.commit()
+
+        result = ledger.read_status(account)
+
+        with connection.cursor() as cur:
+            cur.execute("SELECT count(*) FROM lg_paper_trade WHERE account_id=%s", (account,))
+            self.assertEqual(cur.fetchone()[0], trades_before)
+            cur.execute("SELECT count(*) FROM lg_paper_valuation WHERE account_id=%s", (account,))
+            self.assertEqual(cur.fetchone()[0], valuations_before)
+            cur.execute("SELECT cash FROM lg_paper_account WHERE account_id=%s", (account,))
+            self.assertEqual(str(cur.fetchone()[0]), "500.00")
+        self.assertEqual(result["status"], "AVAILABLE")
+        self.assertEqual(result["cash_eur"], "500.00")
+        self.assertEqual(result["positions"], [])
+        self.assertFalse(result["paper_enabled"])
+        self.assertFalse(result["paper_eligible"])
+
     def test_account_fill_mark_and_sell_are_persistent_and_idempotent(self):
         try:
             import psycopg

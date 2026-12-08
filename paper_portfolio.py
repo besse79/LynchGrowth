@@ -383,3 +383,68 @@ class PostgresPaperLedger:
                     raise ValueError("valuation date already recorded with different values")
                 return {"cash_eur":str(cash),"equity_eur":str(total),
                         "valuation_date":day.isoformat(),"marks":stored_marks}
+
+
+    def read_status(self, account_id):
+        """Read persisted PAPER status under a transaction PostgreSQL enforces as read-only."""
+        with self.connection.transaction():
+            with self.connection.cursor() as cur:
+                cur.execute("SET TRANSACTION READ ONLY")
+                cur.execute("""SELECT currency,initial_cash,cash,created_at
+                    FROM lg_paper_account WHERE account_id=%s""", (account_id,))
+                account = cur.fetchone()
+                if not account:
+                    return {"status": "ACCOUNT_UNINITIALIZED", "account_id": account_id,
+                            "positions": [], "trade_count": 0, "last_trade_at": None,
+                            "cash_eur": None, "equity_eur": None, "last_valuation": None,
+                            "paper_enabled": False, "paper_eligible": False}
+                cur.execute("""SELECT instrument_id,currency,quantity,entry_price,stop_price,opened_at
+                    FROM lg_paper_position WHERE account_id=%s ORDER BY instrument_id""", (account_id,))
+                positions = [{"instrument_id": str(row[0]), "currency": row[1],
+                              "quantity": int(row[2]), "entry_price": str(row[3]),
+                              "stop_price": str(row[4]), "opened_at": row[5].isoformat()}
+                             for row in cur.fetchall()]
+                cur.execute("""SELECT valuation_date,cash_eur,equity_eur
+                    FROM lg_paper_valuation WHERE account_id=%s
+                    ORDER BY valuation_date DESC LIMIT 1""", (account_id,))
+                valuation = cur.fetchone()
+                cur.execute("""SELECT count(*),max(executed_at) FROM lg_paper_trade
+                    WHERE account_id=%s""", (account_id,))
+                trade_count, last_trade_at = cur.fetchone()
+                return {
+                    "status": "AVAILABLE", "account_id": account_id,
+                    "currency": account[0], "initial_cash_eur": str(account[1]),
+                    "cash_eur": str(account[2]), "equity_eur": str(valuation[2]) if valuation else None,
+                    "last_valuation": ({"date": valuation[0].isoformat(),
+                                        "cash_eur": str(valuation[1]),
+                                        "equity_eur": str(valuation[2])} if valuation else None),
+                    "positions": positions, "trade_count": int(trade_count),
+                    "last_trade_at": last_trade_at.isoformat() if last_trade_at else None,
+                    "created_at": account[3].isoformat(),
+                    "paper_enabled": False, "paper_eligible": False,
+                }
+
+
+def read_status_from_dsn(dsn, account_id="lynchgrowth-paper-500-eur"):
+    """Read-only optional status probe; never initializes schema or creates an account."""
+    if not isinstance(dsn, str) or not dsn.strip():
+        return {"status": "UNCONFIGURED", "paper_enabled": False,
+                "paper_eligible": False, "positions": [], "trade_count": 0,
+                "reason": "LYNCH_PAPER_DSN is not configured"}
+    try:
+        import psycopg
+    except ImportError:
+        return {"status": "DRIVER_UNAVAILABLE", "paper_enabled": False,
+                "paper_eligible": False, "positions": [], "trade_count": 0,
+                "reason": "PostgreSQL driver is unavailable"}
+    try:
+        with psycopg.connect(dsn, autocommit=True, connect_timeout=3) as connection:
+            return PostgresPaperLedger(connection).read_status(account_id)
+    except psycopg.errors.UndefinedTable:
+        return {"status": "SCHEMA_UNINITIALIZED", "paper_enabled": False,
+                "paper_eligible": False, "positions": [], "trade_count": 0,
+                "reason": "PAPER ledger schema is not initialized"}
+    except psycopg.Error:
+        return {"status": "UNAVAILABLE", "paper_enabled": False,
+                "paper_eligible": False, "positions": [], "trade_count": 0,
+                "reason": "PAPER ledger read failed"}
