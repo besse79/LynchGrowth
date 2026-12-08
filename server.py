@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from sec_download import fetch_companyfacts, resolve_cik, validate_user_agent
+from paper_portfolio import read_status_from_dsn
 
 from research import screen
 
@@ -45,8 +46,12 @@ class Handler(BaseHTTPRequestHandler):
                     "SEC_USER_AGENT is missing or invalid; configure ~/.config/lynchgrowth/sec.env "
                     "with your own SEC contact. Automatic SEC remains fail-closed."
                 )
+            ledger = read_status_from_dsn(
+                os.getenv("LYNCH_PAPER_DSN"), "lynchgrowth-paper-500-eur"
+            )
+            if ledger.get("status") != "AVAILABLE":
+                reasons.append(ledger.get("reason", "PAPER PostgreSQL account is not available"))
             reasons.extend((
-                "No persistent PAPER PostgreSQL ledger is connected to this service.",
                 "Ticker-to-issuer and MKD UUID identity confirmation is still required.",
                 "MKD staged_unverified data is research-only until a provenance-backed simulation is explicitly reviewed.",
             ))
@@ -54,11 +59,14 @@ class Handler(BaseHTTPRequestHandler):
                 "mode": "RESEARCH_ONLY",
                 "paper_enabled": False,
                 "paper_eligible": False,
-                "initial_capital_eur": "500.00",
-                "cash_eur": None,
-                "equity_eur": None,
-                "positions": [],
-                "last_valuation": None,
+                "initial_capital_eur": ledger.get("initial_cash_eur", "500.00"),
+                "ledger_status": ledger.get("status"),
+                "cash_eur": ledger.get("cash_eur"),
+                "equity_eur": ledger.get("equity_eur"),
+                "positions": ledger.get("positions", []),
+                "trade_count": ledger.get("trade_count", 0),
+                "last_trade_at": ledger.get("last_trade_at"),
+                "last_valuation": ledger.get("last_valuation"),
                 "ineligibility_reasons": reasons,
                 "data_notice": "No observation has been certified or changed by LynchGrowth.",
             }
