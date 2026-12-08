@@ -16,6 +16,7 @@ on:
       - 'lynch_strategy.py'
       - 'test_paper_portfolio.py'
       - 'test_lynch_strategy.py'
+      - 'requirements-runtime.txt'
       - '.github/workflows/paper-postgres.yml'
 permissions:
   contents: read
