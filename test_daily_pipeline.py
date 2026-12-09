@@ -70,6 +70,10 @@ class DailyPipelineTests(unittest.TestCase):
         self.assertEqual(result["paper"]["mode"], "RESEARCH_ONLY")
         self.assertFalse(result["paper"]["paper_enabled"])
         self.assertFalse(result["paper"]["account_creation"])
+        self.assertEqual(result["paper"]["status"], "BLOCKED")
+        self.assertFalse(result["paper"]["live_execution_authorized"])
+        self.assertIn("LYNCH_ENTRY_SIGNAL_TO_LEDGER_NOT_ENABLED", result["paper"]["blockers"])
+        self.assertIn("LYNCH_PAPER_DSN_NOT_CONFIGURED", result["paper"]["blockers"])
         self.assertIn("non certifiées", result["persistent_warning"])
         self.assertEqual(self.calls, [("resolve", "SYNTH"), ("sec", 1234567)])
 
