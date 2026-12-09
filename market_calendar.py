@@ -7,6 +7,15 @@ MIC_CALENDARS = {
 }
 
 
+def identity_contains(day, valid_from, valid_to):
+    """MKD identity periods are [valid_from, valid_to); missing start fails closed."""
+    if type(day) is not date or type(valid_from) is not date:
+        raise ValueError("MKD_IDENTITY_VALIDITY_DATE_REQUIRED")
+    if valid_to is not None and (type(valid_to) is not date or valid_to <= valid_from):
+        raise ValueError("MKD_IDENTITY_VALIDITY_RANGE_INVALID")
+    return valid_from <= day and (valid_to is None or day < valid_to)
+
+
 def expected_sessions(mic, start, end, *, as_of):
     if mic not in MIC_CALENDARS:
         raise ValueError("UNSUPPORTED_MKD_MIC_CALENDAR")
