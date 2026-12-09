@@ -11,12 +11,14 @@ from test_fundamental_profile import synthetic_facts
 INSTRUMENT_ID = "00000000-0000-0000-0000-000000000123"
 
 
-def market_doc(omit_latest=False, omit_field=None):
+def market_doc(omit_latest=False, omit_field=None, first_day=None, identity_valid_from="2020-01-01"):
     # Frozen NYSE-session fixture for Nov 24–Dec 7, 2026 (Thanksgiving excluded).
     days = ["2026-11-24", "2026-11-25", "2026-11-27", "2026-11-30",
             "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07"]
     if omit_latest:
         days.pop()
+    if first_day:
+        days = [day for day in days if day >= first_day]
     items = []
     for day in days:
         item = {"date": day, "close": 42.5, "currency": "USD",
@@ -31,7 +33,7 @@ def market_doc(omit_latest=False, omit_field=None):
             "point_in_time_verified": False,
             "instrument_identity": {"instrument_id": INSTRUMENT_ID, "provider": "yahoo",
                 "symbol": "SYNTH", "mic": "XNAS", "currency": "USD",
-                "valid_from": "2020-01-01", "valid_to": None},
+                "valid_from": identity_valid_from, "valid_to": None},
             "items": items}
 
 
@@ -114,6 +116,69 @@ class DailyPipelineTests(unittest.TestCase):
         self.assertEqual(result["excluded"][0]["reason"],
                          "MKD_BAR_PROVENANCE_INCOMPLETE:revision")
         self.assertEqual(self.calls, [("resolve", "SYNTH")])
+
+    def test_operator_and_mkd_identity_validity_must_match(self):
+        doc = market_doc(identity_valid_from="2026-11-25")
+        result = run_daily_scan(
+            self.universe, as_of=self.as_of, sec_user_agent="QA Research qa@example.com",
+            cache_dir="/tmp/unused", resolver=self.resolve, sec_fetcher=self.sec,
+            market_reader=lambda *a, **k: doc,
+        )
+        self.assertEqual(result["excluded"][0]["reason"], "MKD_IDENTITY_VALIDITY_MISMATCH")
+        self.assertEqual(self.calls, [("resolve", "SYNTH")])
+
+    def test_history_before_confirmed_listing_date_is_rejected(self):
+        entry = dict(self.universe[0], valid_from="2026-11-30")
+        doc = market_doc(identity_valid_from="2026-11-30")
+        result = run_daily_scan(
+            [entry], as_of=self.as_of, sec_user_agent="QA Research qa@example.com",
+            cache_dir="/tmp/unused", resolver=self.resolve, sec_fetcher=self.sec,
+            market_reader=lambda *a, **k: doc,
+        )
+        self.assertEqual(result["excluded"][0]["reason"], "MKD_BAR_OUTSIDE_IDENTITY_VALIDITY")
+        self.assertEqual(self.calls, [("resolve", "SYNTH")])
+
+    def test_missing_identity_start_date_fails_closed(self):
+        doc = market_doc()
+        doc["instrument_identity"].pop("valid_from")
+        result = run_daily_scan(
+            self.universe, as_of=self.as_of, sec_user_agent="QA Research qa@example.com",
+            cache_dir="/tmp/unused", resolver=self.resolve, sec_fetcher=self.sec,
+            market_reader=lambda *a, **k: doc,
+        )
+        self.assertEqual(result["excluded"][0]["reason"], "MKD_IDENTITY_VALID_FROM_REQUIRED")
+        self.assertEqual(self.calls, [("resolve", "SYNTH")])
+
+    def test_listing_date_is_inclusive_for_calendar_coverage(self):
+        entry = dict(self.universe[0], valid_from="2026-11-30")
+        doc = market_doc(first_day="2026-11-30", identity_valid_from="2026-11-30")
+        result = run_daily_scan(
+            [entry], as_of=self.as_of, sec_user_agent="QA Research qa@example.com",
+            cache_dir="/tmp/unused", resolver=self.resolve, sec_fetcher=self.sec,
+            market_reader=lambda *a, **k: doc,
+        )
+        self.assertEqual(result["ranked_count"], 1)
+
+    def test_history_beginning_after_listing_is_incomplete(self):
+        entry = dict(self.universe[0], valid_from="2026-11-30")
+        doc = market_doc(first_day="2026-12-01", identity_valid_from="2026-11-30")
+        result = run_daily_scan(
+            [entry], as_of=self.as_of, sec_user_agent="QA Research qa@example.com",
+            cache_dir="/tmp/unused", resolver=self.resolve, sec_fetcher=self.sec,
+            market_reader=lambda *a, **k: doc,
+        )
+        self.assertEqual(result["excluded"][0]["reason"],
+                         "MKD_EXPECTED_SESSIONS_MISSING:2026-11-30")
+        self.assertEqual(self.calls, [("resolve", "SYNTH")])
+
+    def test_identity_interval_start_is_inclusive_end_is_exclusive(self):
+        from market_calendar import identity_contains
+        from datetime import date
+        self.assertFalse(identity_contains(date(2026, 11, 29), date(2026, 11, 30), date(2026, 12, 8)))
+        self.assertTrue(identity_contains(date(2026, 11, 30), date(2026, 11, 30), date(2026, 12, 8)))
+        self.assertFalse(identity_contains(date(2026, 12, 8), date(2026, 11, 30), date(2026, 12, 8)))
+        with self.assertRaisesRegex(ValueError, "MKD_IDENTITY_VALIDITY_DATE_REQUIRED"):
+            identity_contains(date(2026, 12, 1), None, None)
 
     def test_persisted_report_keeps_history_and_latest_copy(self):
         from daily_pipeline import persist_report

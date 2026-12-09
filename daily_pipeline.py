@@ -9,7 +9,7 @@ from lynch_strategy import rank_candidate
 from research import screen
 from sec_download import fetch_companyfacts, resolve_cik, validate_user_agent
 from mkd_observations import observed_history
-from market_calendar import expected_sessions
+from market_calendar import expected_sessions, identity_contains
 
 
 def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
@@ -45,7 +45,9 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
             currency = item.get("currency")
             symbol = item.get("symbol")
             mic = item.get("mic")
-            valid_from = date.fromisoformat(item.get("valid_from", ""))
+            if not isinstance(item.get("valid_from"), str) or not item["valid_from"]:
+                raise ValueError("MKD_IDENTITY_VALID_FROM_REQUIRED")
+            valid_from = date.fromisoformat(item["valid_from"])
             valid_to = date.fromisoformat(item["valid_to"]) if item.get("valid_to") else None
             if not isinstance(symbol, str) or not symbol.strip() or not isinstance(mic, str) or len(mic) != 4:
                 raise ValueError("MKD_SYMBOL_AND_MIC_REQUIRED")
@@ -86,15 +88,21 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
                     or not isinstance(identity.get("provider"), str)
                     or identity.get("provider", "").lower() != "yahoo"):
                 raise ValueError("MKD_CURRENT_IDENTITY_MISMATCH")
+            if not isinstance(identity.get("valid_from"), str) or not identity["valid_from"]:
+                raise ValueError("MKD_IDENTITY_VALID_FROM_REQUIRED")
             identity_from = date.fromisoformat(identity.get("valid_from", ""))
             identity_to = date.fromisoformat(identity["valid_to"]) if identity.get("valid_to") else None
-            if identity_from > now.date() or (identity_to is not None and identity_to <= now.date()):
+            if identity_from != valid_from or identity_to != valid_to:
+                raise ValueError("MKD_IDENTITY_VALIDITY_MISMATCH")
+            if not identity_contains(now.date(), identity_from, identity_to):
                 raise ValueError("MKD_IDENTITY_NOT_CURRENT_AT_CUTOFF")
             observations = market.get("items", [])
             if not observations:
                 raise ValueError("MKD_OBSERVATION_UNAVAILABLE")
             quote = observations[-1]
             market_day = date.fromisoformat(quote["date"])
+            if not identity_contains(market_day, identity_from, identity_to):
+                raise ValueError("MKD_BAR_OUTSIDE_IDENTITY_VALIDITY")
             required_provenance = ("provider", "revision", "published_at",
                                    "first_available_at", "ingested_at", "observed_at")
             missing_provenance = [key for key in required_provenance if key not in quote]
@@ -116,8 +124,13 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
                     or first_available > ingested or ingested > now or observed > now
                     or observed.date() < market_day):
                 raise ValueError("MKD_OBSERVATION_TIME_INVALID")
-            scheduled = expected_sessions(mic.upper(), market_start, market_end, as_of=now)
-            present = sorted({date.fromisoformat(item["date"]) for item in observations})
+            coverage_start = max(market_start, identity_from)
+            scheduled = expected_sessions(mic.upper(), coverage_start, market_end, as_of=now)
+            observation_days = [date.fromisoformat(item["date"]) for item in observations]
+            if any(not identity_contains(day, identity_from, identity_to)
+                   for day in observation_days):
+                raise ValueError("MKD_BAR_OUTSIDE_IDENTITY_VALIDITY")
+            present = sorted(set(observation_days))
             if len(present) != len(observations):
                 raise ValueError("MKD_REVISION_AMBIGUITY")
             missing = sorted(set(scheduled) - set(present))
