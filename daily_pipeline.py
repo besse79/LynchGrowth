@@ -313,7 +313,7 @@ def runtime_diagnostics(*, sec_user_agent, universe_path, report_dir, ledger):
         blockers.append("LATEST_DAILY_SCAN_BLOCKED")
 
     return {
-        "status": "READY_FOR_RESEARCH_REVIEW" if not blockers else "BLOCKED",
+        "status": "DIAGNOSTICS_AVAILABLE" if not blockers else "BLOCKED",
         "mode": "RESEARCH_ONLY", "paper_enabled": False, "paper_eligible": False,
         "live_execution_authorized": False, "account_creation": False,
         "sec_contact_configured": sec_contact_configured,
