@@ -251,6 +251,81 @@ def persist_report(report, output_dir):
     return target
 
 
+def runtime_diagnostics(*, sec_user_agent, universe_path, report_dir, ledger):
+    """Return read-only service diagnostics without fetching data or creating accounts."""
+    from paper_portfolio import read_status_from_dsn
+
+    blockers = []
+    try:
+        validate_user_agent(sec_user_agent)
+        sec_contact_configured = True
+    except ValueError:
+        sec_contact_configured = False
+        blockers.append("SEC_CONTACT_NOT_CONFIGURED")
+
+    universe_configured = bool(universe_path)
+    dated_entries = 0
+    if not universe_configured:
+        blockers.append("LYNCHGROWTH_UNIVERSE_NOT_CONFIGURED")
+    else:
+        try:
+            with open(universe_path, encoding="utf-8") as handle:
+                universe = json.load(handle)
+            if not isinstance(universe, list) or not universe:
+                raise ValueError("universe must be a non-empty list")
+            for item in universe:
+                if not isinstance(item, dict):
+                    raise ValueError("invalid universe row")
+                required = ("ticker", "instrument_id", "currency", "symbol", "mic",
+                            "valid_from", "identity_confirmed")
+                if any(key not in item for key in required):
+                    raise ValueError("universe row is incomplete")
+                valid_from = date.fromisoformat(item["valid_from"])
+                UUID(str(item["instrument_id"]))
+                if item["currency"] not in ("EUR", "USD") or item["identity_confirmed"] is not True:
+                    raise ValueError("currency and confirmed identity are required")
+                if item.get("valid_to"):
+                    valid_to = date.fromisoformat(item["valid_to"])
+                    if valid_to <= valid_from:
+                        raise ValueError("identity interval must be non-empty")
+                dated_entries += 1
+        except (OSError, ValueError, TypeError):
+            blockers.append("LYNCHGROWTH_UNIVERSE_INVALID_OR_UNDATED")
+            dated_entries = 0
+
+    ledger_status = read_status_from_dsn(ledger, "lynchgrowth-paper-500-eur")
+    if ledger_status.get("status") != "AVAILABLE":
+        blockers.append("LYNCH_PAPER_LEDGER_UNAVAILABLE")
+
+    report = None
+    if report_dir:
+        try:
+            with open(Path(report_dir) / "latest.json", encoding="utf-8") as handle:
+                latest = json.load(handle)
+            if isinstance(latest, dict):
+                report = {key: latest.get(key) for key in
+                          ("as_of", "status", "instruments_analyzed", "ranked_count", "excluded_count")}
+        except (OSError, ValueError, TypeError):
+            pass
+    if report is None:
+        blockers.append("DAILY_SCAN_REPORT_NOT_AVAILABLE")
+    elif report.get("status") != "OK":
+        blockers.append("LATEST_DAILY_SCAN_BLOCKED")
+
+    return {
+        "status": "READY_FOR_RESEARCH_REVIEW" if not blockers else "BLOCKED",
+        "mode": "RESEARCH_ONLY", "paper_enabled": False, "paper_eligible": False,
+        "live_execution_authorized": False, "account_creation": False,
+        "sec_contact_configured": sec_contact_configured,
+        "dated_universe_configured": universe_configured and dated_entries > 0,
+        "dated_universe_entries": dated_entries,
+        "ledger_status": ledger_status.get("status"),
+        "latest_daily_scan": report,
+        "blockers": blockers,
+        "persistent_warning": "MKD staged_unverified reste non certifié; cette route ne déclenche aucun scan ni transaction.",
+    }
+
+
 def main(argv=None):
     import argparse
     import os

@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 from sec_download import fetch_companyfacts, resolve_cik, validate_user_agent
 from paper_portfolio import read_status_from_dsn
+from daily_pipeline import runtime_diagnostics
 
 from research import screen
 
@@ -70,6 +71,15 @@ class Handler(BaseHTTPRequestHandler):
                 "ineligibility_reasons": reasons,
                 "data_notice": "No observation has been certified or changed by LynchGrowth.",
             }
+            self.send_bytes(200, json.dumps(status).encode(), "application/json; charset=utf-8")
+        elif path == "/api/research/daily/status":
+            status = runtime_diagnostics(
+                sec_user_agent=os.getenv("SEC_USER_AGENT"),
+                universe_path=os.getenv("LYNCHGROWTH_UNIVERSE"),
+                report_dir=os.getenv("LYNCHGROWTH_REPORT_DIR",
+                                     str(Path.home() / ".local/state/lynchgrowth/daily-research")),
+                ledger=os.getenv("LYNCH_PAPER_DSN"),
+            )
             self.send_bytes(200, json.dumps(status).encode(), "application/json; charset=utf-8")
         else:
             self.send_bytes(404, b'Not found', "text/plain; charset=utf-8")
