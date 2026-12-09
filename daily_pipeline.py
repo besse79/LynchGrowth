@@ -2,6 +2,7 @@
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import json
+import os
 from uuid import UUID
 
 from lynch_strategy import rank_candidate
@@ -188,6 +189,13 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
         rows.append(row)
     ranked = sorted((r for r in rows if r["status"] == "RESEARCH_RANKED"),
                     key=lambda r: (-float(r["score"]), r.get("ticker") or ""))
+    paper_blockers = ["LYNCH_ENTRY_SIGNAL_TO_LEDGER_NOT_ENABLED"]
+    if user_agent is None:
+        paper_blockers.append("SEC_CONTACT_NOT_CONFIGURED")
+    if not os.getenv("LYNCH_PAPER_DSN"):
+        paper_blockers.append("LYNCH_PAPER_DSN_NOT_CONFIGURED")
+    if not any(row.get("category_policy", {}).get("simulation_candidate") is True for row in ranked):
+        paper_blockers.append("NO_CURRENT_CATEGORY_SIMULATION_CANDIDATE")
     return {
         "as_of": now.isoformat(), "source_policy": "SEC_COMPANYFACTS_PLUS_READ_ONLY_MKD",
         "status": "OK" if ranked else "BLOCKED",
@@ -196,9 +204,10 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
         "excluded_count": len(rows) - len(ranked), "ranking": ranked,
         "excluded": [r for r in rows if r["status"] != "RESEARCH_RANKED"],
         "persistent_warning": "Données MKD staged_unverified: non certifiées et recherche uniquement. Aucun signal, ordre, compte ou écriture PAPER n'est créé. Toute future simulation PAPER isolée exige identité courante, provenance fournisseur/révision/publication/première disponibilité, séance complète au calendrier, devise EUR/USD, fraîcheur et horodatages non futurs.",
-        "paper": {"mode": "RESEARCH_ONLY", "paper_enabled": False,
-                  "paper_eligible": False, "account_creation": False,
-                  "reason": "NO_AUTOMATED_FILL_PATH_ENABLED"},
+        "paper": {"mode": "RESEARCH_ONLY", "status": "BLOCKED",
+                  "paper_enabled": False, "paper_eligible": False,
+                  "live_execution_authorized": False, "account_creation": False,
+                  "blockers": paper_blockers},
     }
 
 
