@@ -1,0 +1,29 @@
+[Unit]
+Description=LynchGrowth research web application for release %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/trading-factory-closure/lynchgrowth/releases/%i
+EnvironmentFile=-%h/.config/lynchgrowth/sec.env
+Environment=LYNCHGROWTH_UNIVERSE=%h/.config/lynchgrowth/universe.json
+Environment=LYNCHGROWTH_REPORT_DIR=%h/.local/state/lynchgrowth/daily-research
+ExecStart=%h/trading-factory-closure/lynchgrowth/releases/%i/.venv/bin/python -B -m server --port 3014
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=10s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictSUIDSGID=true
+ReadWritePaths=%h/.cache/lynchgrowth %h/.local/state/lynchgrowth
+
+[Install]
+WantedBy=default.target

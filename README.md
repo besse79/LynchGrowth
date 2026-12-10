@@ -33,6 +33,16 @@ dashboard sends GET requests only. It never starts a scan, creates a ledger, or
 submits an order. If no `latest.json` exists, the page says that the report is
 unavailable instead of showing invented values.
 
+For the Trading Factory endpoint, install the release-scoped
+`deploy/systemd/lynchgrowth-web@.service` template and enable exactly the chosen
+release instance, for example `lynchgrowth-web@<release-sha>.service`. It binds
+to loopback port 3014 for WSL localhost forwarding. The unit reads the SEC
+contact file optionally, keeps system/home protections enabled, and can write
+only the SEC cache and research state directories. It exposes research routes
+only; no PAPER enable flag, order route, or account creation is configured by
+the web service. Run the independent daily research timer separately when its
+SEC contact and explicitly confirmed universe are configured.
+
 The optional “Analyse ponctuelle complémentaire” panel remains available for a
 single descriptive screen. A user may provide local SEC Company Facts JSON, or
 request a free SEC lookup with a ticker/CIK and an explicit MKD UUID. Automatic
