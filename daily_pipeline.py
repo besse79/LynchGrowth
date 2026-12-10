@@ -156,6 +156,12 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
                 metrics["eps_growth_pct"] = 100 * profile["eps_cagr"]
             if profile.get("revenue_cagr") is not None:
                 metrics["revenue_growth_pct"] = 100 * profile["revenue_cagr"]
+            if (profile.get("annual_dividend_per_share") is not None
+                    and quote.get("close") is not None and float(quote["close"]) > 0):
+                metrics["dividend_yield_pct"] = (
+                    100 * profile["annual_dividend_per_share"] / float(quote["close"]))
+            if profile.get("consecutive_positive_eps_years") is not None:
+                metrics["consecutive_eps_years"] = profile["consecutive_positive_eps_years"]
             policy = rank_candidate({
                 "category": mapped_category,
                 "as_of": now.date().isoformat(),
@@ -183,6 +189,8 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
                 "score_basis": result.get("score_method"),
                 "metrics": {"peg": result.get("peg"), "eps_cagr": profile.get("eps_cagr"),
                             "revenue_cagr": profile.get("revenue_cagr"),
+                            "consecutive_positive_eps_years": profile.get("consecutive_positive_eps_years"),
+                            "annual_dividend_per_share": profile.get("annual_dividend_per_share"),
                             "growth_consistency_score": profile.get("growth_consistency_score")},
                 "category": category, "category_policy": policy,
                 "category_rejection_reason": policy.get("reason"),
