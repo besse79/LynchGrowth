@@ -5,13 +5,14 @@ import json
 import tempfile
 
 from daily_pipeline import run_daily_scan
-from test_fundamental_profile import synthetic_facts
+from test_fundamental_profile import complete_slow_grower_facts, synthetic_facts
 
 
 INSTRUMENT_ID = "00000000-0000-0000-0000-000000000123"
 
 
-def market_doc(omit_latest=False, omit_field=None, first_day=None, identity_valid_from="2020-01-01"):
+def market_doc(omit_latest=False, omit_field=None, first_day=None,
+              identity_valid_from="2020-01-01", close=42.5):
     # Frozen NYSE-session fixture for Nov 24–Dec 7, 2026 (Thanksgiving excluded).
     days = ["2026-11-24", "2026-11-25", "2026-11-27", "2026-11-30",
             "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07"]
@@ -21,7 +22,7 @@ def market_doc(omit_latest=False, omit_field=None, first_day=None, identity_vali
         days = [day for day in days if day >= first_day]
     items = []
     for day in days:
-        item = {"date": day, "close": 42.5, "currency": "USD",
+        item = {"date": day, "close": close, "currency": "USD",
                 "quality_status": "staged_unverified", "provider": "yahoo",
                 "revision": 1, "published_at": f"{day}T21:30:00Z",
                 "first_available_at": f"{day}T22:00:00Z",
@@ -80,6 +81,53 @@ class DailyPipelineTests(unittest.TestCase):
         self.assertIn("LYNCH_PAPER_DSN_NOT_CONFIGURED", result["paper"]["blockers"])
         self.assertIn("non certifiées", result["persistent_warning"])
         self.assertEqual(self.calls, [("resolve", "SYNTH"), ("sec", 1234567)])
+
+    def test_complete_accession_bound_profile_scores_only_from_observed_quote(self):
+        result = run_daily_scan(
+            self.universe, as_of=self.as_of, sec_user_agent="QA Research qa@example.com",
+            cache_dir="/tmp/unused", resolver=self.resolve,
+            sec_fetcher=lambda *a, **k: (complete_slow_grower_facts(), Path("/fixture/test-only.json")),
+            market_reader=lambda *a, **k: market_doc(close=2.0),
+        )
+        row = result["ranking"][0]
+        self.assertEqual(row["category"], "SLOW_GROWER")
+        self.assertEqual(row["market"]["close"], 2.0)
+        self.assertEqual(row["metrics"]["annual_dividend_per_share"], 0.20)
+        self.assertLessEqual(row["profile"]["latest"]["filed"], row["fundamentals_cutoff"])
+        self.assertEqual(row["category_policy"]["status"], "RESEARCH_RANKED")
+        self.assertGreaterEqual(row["category_policy"]["score"], 70)
+        self.assertTrue(row["category_policy"]["simulation_candidate"])
+        self.assertFalse(row["paper_eligible"])
+        self.assertFalse(result["paper"]["paper_enabled"])
+
+        higher_quote = run_daily_scan(
+            self.universe, as_of=self.as_of, sec_user_agent="QA Research qa@example.com",
+            cache_dir="/tmp/unused", resolver=self.resolve,
+            sec_fetcher=lambda *a, **k: (complete_slow_grower_facts(), Path("/fixture/test-only.json")),
+            market_reader=lambda *a, **k: market_doc(close=4.0),
+        )["ranking"][0]
+        self.assertEqual(higher_quote["market"]["close"], 4.0)
+        self.assertFalse(higher_quote["category_policy"]["simulation_candidate"])
+
+    def test_positive_eps_history_does_not_fill_stable_eps_strategy_input(self):
+        facts = synthetic_facts()
+        eps = facts["facts"]["us-gaap"]["EarningsPerShareDiluted"]["units"]["USD/shares"]
+        revenue = facts["facts"]["us-gaap"]["RevenueFromContractWithCustomerExcludingAssessedTax"]["units"]["USD"]
+        for index in range(4):
+            eps[index]["val"] = 1.25 ** index
+            revenue[index]["val"] = 100 * (1.22 ** index)
+        result = run_daily_scan(
+            self.universe, as_of=self.as_of, sec_user_agent="QA Research qa@example.com",
+            cache_dir="/tmp/unused", resolver=self.resolve,
+            sec_fetcher=lambda *a, **k: (facts, Path("/fixture/test-only.json")),
+            market_reader=lambda *a, **k: market_doc(close=2.0),
+        )
+        row = result["ranking"][0]
+        self.assertEqual(row["category"], "FAST_GROWER")
+        self.assertEqual(row["metrics"]["consecutive_positive_eps_years"], 4)
+        self.assertEqual(row["category_policy"]["reason"], "CATEGORY_FACTS_MISSING")
+        self.assertIn("stable_eps_years", row["category_policy"]["missing_metrics"])
+        self.assertNotIn("stable_eps_years", row["metrics"])
 
     def test_contact_and_identity_fail_closed_before_network(self):
         result = run_daily_scan(
