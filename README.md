@@ -24,9 +24,22 @@ Check only the file path with systemctl --user show lynchgrowth-research.service
 The drop-in reads the file optionally. Missing or malformed values keep the
 service in RESEARCH_ONLY and return HTTP 503 before SEC or MKD access.
 
-## Run
+## Run and interface
 
-## Run
+Run `python3 server.py` and open `http://127.0.0.1:8000`. The home page is a
+read-only daily research dashboard: it displays the latest persisted ranking,
+exclusions, data warning, runtime blockers, and portfolio status. Refreshing the
+dashboard sends GET requests only. It never starts a scan, creates a ledger, or
+submits an order. If no `latest.json` exists, the page says that the report is
+unavailable instead of showing invented values.
+
+The optional “Analyse ponctuelle complémentaire” panel remains available for a
+single descriptive screen. A user may provide local SEC Company Facts JSON, or
+request a free SEC lookup with a ticker/CIK and an explicit MKD UUID. Automatic
+SEC lookup requires the operator's real `SEC_USER_AGENT`; the server fails
+closed if it is missing. The ticker/CIK and MKD UUID are not automatically
+assumed to identify the same company. The form only returns descriptive
+research and has no trading or ledger endpoint.
 
 ## Actualisation quotidienne de recherche
 
@@ -55,7 +68,15 @@ incomplète, une identité divergente, une révision dupliquée ou tout temps fu
 Le contrat actuellement servi peut ne pas contenir ces champs; dans ce cas la
 ligne reste rejetée avec son motif et aucune donnée n'est déduite.
 
-Requires Python 3. Run `python3 server.py` and open http://127.0.0.1:8000. Paste an SEC Company Facts JSON document, enter a positive price, select USD or EUR, and set an evaluation date. SEC Company Facts are available free from `https://data.sec.gov/api/xbrl/companyfacts/CIK##########.json` (ten-digit CIK). Obtain the JSON separately according to the SEC's access policy; the application makes no external requests. Use a price in the same currency and appropriate for the evaluation date. No FX conversion is performed.
+The point-in-time screen accepts `POST /api/screen` with JSON fields `price`
+(number), `currency` (`USD` or `EUR`), `as_of` (ISO date), and `companyfacts`
+(SEC JSON object). If a ticker or CIK is supplied instead, the service fetches
+the public SEC ticker mapping and Company Facts only after validating the SEC
+contact; an explicit `mkd_instrument_id` is required. SEC facts are available
+free from `https://data.sec.gov/api/xbrl/companyfacts/CIK##########.json`.
+The screen returns the PEG, growth profile, source dates, and eligibility
+reasons. It does not retrieve a price or perform FX conversion for a manually
+provided price.
 
 The API accepts `POST /api/screen` with JSON fields `price` (number), `currency` (`USD` or `EUR`), `as_of` (ISO date), and `companyfacts` (SEC JSON object). It returns the selected annual EPS facts, PEG, score and eligibility status. Errors return HTTP 400 with an `error` field. The service binds only to localhost.
 

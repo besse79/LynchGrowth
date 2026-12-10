@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import stat
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -14,6 +15,7 @@ from daily_pipeline import runtime_diagnostics
 from research import screen
 
 MAX_BODY = 5 * 1024 * 1024
+MAX_DAILY_REPORT = 5 * 1024 * 1024
 
 
 class SECConfigurationError(RuntimeError):
@@ -21,6 +23,60 @@ class SECConfigurationError(RuntimeError):
 
 
 PAGE = Path(__file__).with_name("index.html")
+
+
+def latest_daily_report(report_dir):
+    """Read a bounded, regular latest report without following symlinks."""
+    target = Path(report_dir) / "latest.json"
+    try:
+        fd = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "rb") as handle:
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_DAILY_REPORT:
+                raise ValueError("DAILY_SCAN_REPORT_INVALID")
+            raw = handle.read(MAX_DAILY_REPORT + 1)
+        if len(raw) > MAX_DAILY_REPORT:
+            raise ValueError("DAILY_SCAN_REPORT_INVALID")
+        report = json.loads(raw)
+        if not isinstance(report, dict):
+            raise ValueError("DAILY_SCAN_REPORT_INVALID")
+        as_of = report.get("as_of")
+        if not isinstance(as_of, str):
+            raise ValueError("DAILY_SCAN_REPORT_INVALID")
+        parsed = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+        if parsed.utcoffset() is None or report.get("status") not in ("OK", "BLOCKED"):
+            raise ValueError("DAILY_SCAN_REPORT_INVALID")
+        ranking = report.get("ranking")
+        excluded = report.get("excluded")
+        if not isinstance(ranking, list) or not isinstance(excluded, list):
+            raise ValueError("DAILY_SCAN_REPORT_INVALID")
+        summary = {}
+        for key in ("as_of", "status", "reason", "instruments_analyzed", "ranked_count",
+                    "excluded_count", "persistent_warning"):
+            summary[key] = report.get(key)
+        summary["ranking"] = [
+            {key: row.get(key) for key in (
+                "ticker", "symbol", "mic", "currency", "score", "score_basis", "metrics",
+                "category", "category_policy", "category_rejection_reason", "fundamentals_cutoff",
+                "market", "profile", "reason", "paper_eligible")}
+            for row in ranking if isinstance(row, dict)
+        ]
+        summary["excluded"] = [
+            {key: row.get(key) for key in (
+                "ticker", "symbol", "mic", "currency", "status", "reason", "paper_eligible")}
+            for row in excluded if isinstance(row, dict)
+        ]
+        if (type(summary.get("instruments_analyzed")) is not int
+                or type(summary.get("ranked_count")) is not int
+                or type(summary.get("excluded_count")) is not int
+                or summary["ranked_count"] != len(summary["ranking"])
+                or summary["excluded_count"] != len(summary["excluded"])):
+            raise ValueError("DAILY_SCAN_REPORT_INVALID")
+        return {"status": "AVAILABLE", "report": summary}
+    except FileNotFoundError:
+        return {"status": "UNAVAILABLE", "reason": "DAILY_SCAN_REPORT_NOT_AVAILABLE"}
+    except (OSError, ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
+        return {"status": "INVALID", "reason": "DAILY_SCAN_REPORT_INVALID"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -81,6 +137,14 @@ class Handler(BaseHTTPRequestHandler):
                 ledger=os.getenv("LYNCH_PAPER_DSN"),
             )
             self.send_bytes(200, json.dumps(status).encode(), "application/json; charset=utf-8")
+        elif path == "/api/research/daily/latest":
+            report_dir = os.getenv(
+                "LYNCHGROWTH_REPORT_DIR",
+                str(Path.home() / ".local/state/lynchgrowth/daily-research"),
+            )
+            result = latest_daily_report(report_dir)
+            self.send_bytes(200, json.dumps(result, allow_nan=False).encode(),
+                            "application/json; charset=utf-8")
         else:
             self.send_bytes(404, b'Not found', "text/plain; charset=utf-8")
 

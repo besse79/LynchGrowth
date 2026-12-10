@@ -75,7 +75,8 @@ class ApiTests(unittest.TestCase):
     def test_ui_and_api(self):
         status, page = self.call("GET", "/")
         self.assertEqual(status, 200)
-        self.assertIn(b"Research only", page)
+        self.assertIn("Recherche uniquement".encode(), page)
+        self.assertIn(b"RESEARCH_ONLY", page)
         status, body = self.call("POST", "/api/screen", json.dumps(request_data()))
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["status"], "RESEARCH_ONLY")
