@@ -180,7 +180,7 @@ class SecTickerResolutionTests(unittest.TestCase):
         self.assertIn(b'id="ticker"', body)
         self.assertIn(b'id="cik"', body)
         self.assertIn(b'id="mkd"', body)
-        self.assertIn(b"does not guess", body.lower())
+        self.assertIn("ne devine pas".encode(), body.lower())
         self.assertIn(b'id="paper-status"', body)
         self.assertIn(b"/api/paper/status", body)
 

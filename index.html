@@ -1,27 +1,22 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LynchGrowth research</title><style>
-body{font:16px system-ui,sans-serif;max-width:850px;margin:2rem auto;padding:0 1rem;color:#182433;line-height:1.5}label{display:block;margin:1rem 0}input,select,textarea,button{font:inherit;padding:.5rem;box-sizing:border-box}textarea{width:100%;min-height:12rem}button{background:#174b72;color:white;border:0;cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f5f8;padding:1rem}.notice{background:#fff4d6;padding:1rem}#lynch-profile{border:1px solid #ccd7e0;border-radius:.5rem;padding:1rem;margin:1.5rem 0}#profile-evidence{display:grid;grid-template-columns:minmax(10rem,1fr) 2fr;gap:.25rem .75rem}#profile-evidence dt{font-weight:600}#profile-evidence dd{margin:0;overflow-wrap:anywhere}
-</style></head><body><h1>LynchGrowth research</h1>
-<p class="notice">Research only. MKD prices are staged_unverified, SEC data are not certified, and results are not eligible for PAPER or real orders.</p>
-<section id="paper-status" aria-live="polite">
-<h2>Portfolio PAPER · research only</h2><p>Loading portfolio status…</p>
-</section>
-<p>Enter a ticker or CIK to fetch free SEC Company Facts automatically, or supply a local SEC JSON file. Ticker→CIK comes only from SEC's public mapping. The MKD UUID is always explicit; confirm it belongs to the SEC issuer; the app does not guess or auto-link an MKD UUID. SEC automatic download requires a service-side SEC_USER_AGENT contact value.</p>
-<form id="form">
-<label>SEC ticker (optional)<input id="ticker" pattern="[A-Za-z0-9][A-Za-z0-9.-]{0,14}" placeholder="e.g. AAPL"></label>
-<label>SEC CIK (optional)<input id="cik" inputmode="numeric" pattern="[0-9]{1,10}" placeholder="e.g. 320193"></label>
-<label>MKD instrument UUID (required for SEC lookup)<input id="mkd" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label>
-<label>Manual price <input id="price" type="number" step="any" min="0.000001" required></label>
-<label>Currency <select id="currency"><option>USD</option><option>EUR</option></select></label>
-<label>As of <input id="asof" type="date" required></label>
-<label>SEC Company Facts JSON (required when no CIK)<input id="facts" type="file" accept=".json,application/json" required></label>
-<button>Run research screen</button></form>
-<section id="lynch-profile" aria-live="polite" aria-labelledby="lynch-profile-title">
-<h2 id="lynch-profile-title">Lynch growth profile</h2><p id="profile-summary">No SEC profile available yet.</p>
-<dl id="profile-evidence"></dl><p id="profile-disclaimer">Research description only; no signal, PAPER eligibility, or order is produced.</p>
-</section>
-<h2>Result details</h2><p id="peg" aria-live="polite"></p><pre id="result" aria-live="polite">No screen run yet.</pre>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LynchGrowth — Recherche</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23132943'/%3E%3Ctext x='32' y='46' text-anchor='middle' font-family='sans-serif' font-size='44' font-weight='700' fill='white'%3EL%3C/text%3E%3C/svg%3E">
+<style>
+:root{color-scheme:light;--ink:#172538;--muted:#607084;--line:#dbe3eb;--navy:#132943;--blue:#245b89;--green:#187b62;--amber:#9a6514;--red:#a43f3f;--surface:#fff;--bg:#f4f7fa;--shadow:0 12px 30px #152b4210}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}button,input,select,textarea{font:inherit}button{cursor:pointer}.shell{max-width:1440px;margin:auto;padding:28px 32px 64px}.topbar{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:24px}.brand{display:flex;align-items:center;gap:14px}.brand-mark{display:grid;place-items:center;width:44px;height:44px;border-radius:13px;background:var(--navy);color:#fff;font-weight:800;font-size:20px}.brand h1{font-size:23px;margin:0;letter-spacing:-.03em}.brand p{margin:2px 0 0;color:var(--muted)}.mode{border:1px solid #b8d5ca;background:#edf7f3;color:#145d4b;border-radius:999px;padding:7px 12px;font-size:12px;font-weight:800;letter-spacing:.06em}.notice{border:1px solid #e8d4a9;border-left:4px solid #c18b2e;background:#fff9eb;padding:13px 16px;border-radius:10px;color:#614713;margin-bottom:22px}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:24px 0 14px}.toolbar h2,.panel h2{margin:0;font-size:18px;letter-spacing:-.02em}.toolbar p{margin:4px 0 0;color:var(--muted);font-size:13px}.refresh{border:0;background:var(--blue);color:#fff;padding:10px 15px;border-radius:9px;font-weight:700}.refresh:hover{background:#1b496f}.refresh:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #77afe1;outline-offset:2px}.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:14px 0 18px}.card,.panel{background:var(--surface);border:1px solid var(--line);border-radius:13px;box-shadow:var(--shadow)}.card{padding:17px 18px}.card-label{font-size:12px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.07em}.card-value{font-size:25px;font-weight:750;letter-spacing:-.04em;margin-top:8px}.card-sub{font-size:12px;color:var(--muted);margin-top:3px}.panel{padding:20px;margin:16px 0}.panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:14px}.subtle{font-size:13px;color:var(--muted);margin:4px 0 0}.tag{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;padding:4px 9px;color:var(--muted);font-size:11px;font-weight:700}.tag.good{color:var(--green);border-color:#b8d5ca;background:#f1faf6}.tag.warn{color:var(--amber);border-color:#e8d4a9;background:#fff9eb}.tag.blocked{color:var(--red);border-color:#e8c1c1;background:#fff4f4}.status-line{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:8px 0 12px}.status-line strong{font-size:14px}.blockers{margin:12px 0 0;padding-left:22px;color:#764822}.blockers li+li{margin-top:5px}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:9px}table{border-collapse:collapse;width:100%;min-width:930px;background:#fff}th{background:#f7f9fb;color:#536579;text-align:left;font-size:11px;letter-spacing:.06em;text-transform:uppercase}th,td{padding:11px 12px;border-bottom:1px solid #e7edf2;vertical-align:top}tbody tr:last-child td{border-bottom:0}td{font-variant-numeric:tabular-nums}td strong{font-weight:750}.ticker{font-weight:800;color:var(--navy)}.reason{color:var(--muted);font-size:12px;max-width:300px;overflow-wrap:anywhere}.empty{padding:25px;color:var(--muted);text-align:center}.two-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,.65fr);gap:16px}.ledger-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}.ledger-cell{padding:12px;border:1px solid var(--line);border-radius:9px}.ledger-cell span{display:block;color:var(--muted);font-size:12px}.ledger-cell strong{display:block;margin-top:4px;font-size:17px}.warning-copy{font-size:13px;color:var(--muted)}details.manual{margin-top:28px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:17px 20px;box-shadow:var(--shadow)}details.manual summary{cursor:pointer;font-weight:750;color:var(--blue)}.manual-body{padding-top:10px;color:var(--muted)}form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:15px}label{display:grid;gap:5px;color:var(--ink);font-size:13px;font-weight:650}input,select,textarea{width:100%;padding:9px 10px;border:1px solid #cbd6e0;border-radius:8px;background:#fff;color:var(--ink)}input:disabled{background:#eef1f4;color:#758395}textarea{min-height:120px}form button{grid-column:1/-1;justify-self:start;border:0;border-radius:8px;background:var(--navy);color:#fff;padding:10px 14px;font-weight:700}#result{white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto;background:#f5f7f9;padding:14px;border:1px solid var(--line);border-radius:9px;color:#33465b}.profile-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 18px}.profile-grid div{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #edf1f4;padding:6px 0}.profile-grid dt{font-weight:650}.profile-grid dd{margin:0;text-align:right;overflow-wrap:anywhere}.footer-note{text-align:center;color:var(--muted);font-size:12px;margin-top:28px}
+@media(max-width:900px){.shell{padding:20px 16px 48px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.two-col{grid-template-columns:1fr}}@media(max-width:560px){.topbar,.toolbar{align-items:flex-start;flex-direction:column}.cards{grid-template-columns:1fr 1fr}.card{padding:13px}.card-value{font-size:21px}.ledger-grid,form,.profile-grid{grid-template-columns:1fr}.shell{padding-inline:12px}.panel{padding:15px}}
+</style></head>
+<body><main class="shell">
+<header class="topbar"><div class="brand"><div class="brand-mark" aria-hidden="true">L</div><div><h1>LynchGrowth</h1><p>Recherche automatisée · approche Peter Lynch</p></div></div><span class="mode">RESEARCH_ONLY</span></header>
+<div class="notice" role="note"><strong>Recherche uniquement.</strong> Les cours MKD `staged_unverified` restent non certifiés. Aucun signal, compte PAPER, ordre ou autorisation réelle n’est créé par ce tableau de bord.</div>
+<div class="toolbar"><div><h2>Cycle de recherche quotidien</h2><p id="cycle-caption">Lecture de l’état du scanner, du dernier classement et du portefeuille…</p></div><button id="refresh" class="refresh" type="button">Actualiser l’état</button></div>
+<section class="cards" aria-label="Résumé du dernier cycle"><article class="card"><div class="card-label">État du scan</div><div class="card-value" id="scan-state">—</div><div class="card-sub" id="scan-time">Dernière exécution inconnue</div></article><article class="card"><div class="card-label">Analysés</div><div class="card-value" id="analyzed-count">—</div><div class="card-sub">Univers configuré</div></article><article class="card"><div class="card-label">Classés / exclus</div><div class="card-value" id="ranked-count">—</div><div class="card-sub" id="excluded-count">Aucun résultat chargé</div></article><article class="card"><div class="card-label">Prochain traitement</div><div class="card-value" id="next-run">À vérifier</div><div class="card-sub">Aucune échéance n’est déduite si le timer n’est pas confirmé</div></article></section>
+<section class="panel" aria-labelledby="daily-title"><div class="panel-head"><div><h2 id="daily-title">Classement de recherche</h2><p class="subtle">PEG, profil de croissance et données datées; classement descriptif sans signal ni éligibilité PAPER.</p></div><span id="report-badge" class="tag">En attente</span></div><div id="report-warning" class="warning-copy" aria-live="polite"></div><div class="table-wrap"><table><thead><tr><th>Rang</th><th>Ticker</th><th>Place / devise</th><th>Catégorie</th><th>Score</th><th>PEG</th><th>Croissance EPS</th><th>Prix / séance</th><th>Recherche</th></tr></thead><tbody id="ranking-rows"><tr><td class="empty" colspan="9">Aucun rapport chargé. Les entrées non validées restent exclues.</td></tr></tbody></table></div></section>
+<section class="panel"><div class="panel-head"><div><h2>Instruments exclus</h2><p class="subtle">Motifs explicites du dernier cycle; aucune donnée manquante n’est imputée.</p></div><span id="excluded-badge" class="tag">0</span></div><div class="table-wrap"><table style="min-width:600px"><thead><tr><th>Ticker</th><th>Place</th><th>Devise</th><th>Motif de rejet</th></tr></thead><tbody id="excluded-rows"><tr><td class="empty" colspan="4">Aucune liste d’exclusion chargée.</td></tr></tbody></table></div></section>
+<div class="two-col"><section class="panel" id="paper-status" aria-live="polite"><div class="panel-head"><div><h2>Portefeuille PAPER</h2><p class="subtle">Compte indépendant · 500 EUR initiaux · ordres réels désactivés</p></div><span class="tag blocked">RESEARCH_ONLY</span></div><div class="ledger-grid"><div class="ledger-cell"><span>Capital initial</span><strong>500,00 EUR</strong></div><div class="ledger-cell"><span>Liquidités</span><strong id="cash-value">Indisponible</strong></div><div class="ledger-cell"><span>Positions / trades</span><strong id="position-count">0 / 0</strong></div></div><ul id="paper-blockers" class="blockers"><li>Lecture de l’état du portefeuille…</li></ul><p id="paper-notice" class="warning-copy"></p></section><section class="panel"><div class="panel-head"><div><h2>Données et automatisation</h2><p class="subtle">Contrôles de provenance, identité, fraîcheur et persistance.</p></div><span id="data-badge" class="tag warn">À contrôler</span></div><p id="daily-diagnostics" class="warning-copy" aria-live="polite">Chargement des prérequis…</p><p class="warning-copy">L’absence de position ne déclenche aucun achat forcé. Les candidats rejetés restent visibles avec leur motif.</p></section></div>
+<details class="manual"><summary>Analyse ponctuelle complémentaire</summary><div class="manual-body"><p>Ce formulaire facultatif ne remplace pas le scanner quotidien. Le ticker/CIK et l’UUID MKD doivent désigner le même émetteur; LynchGrowth ne devine pas leur correspondance. Le prix manuel est réservé à la recherche et ne produit aucun ordre.</p><form id="form"><label>Ticker SEC<input id="ticker" pattern="[A-Za-z0-9][A-Za-z0-9.-]{0,14}" placeholder="Ex. AAPL"></label><label>CIK SEC<input id="cik" inputmode="numeric" pattern="[0-9]{1,10}" placeholder="Ex. 320193"></label><label>UUID instrument MKD<input id="mkd" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label><label>Prix manuel<input id="price" type="number" step="any" min="0.000001" required></label><label>Devise<select id="currency"><option>USD</option><option>EUR</option></select></label><label>Évaluation au<input id="asof" type="date" required></label><label style="grid-column:1/-1">Fichier SEC Company Facts JSON (si aucun ticker/CIK)<input id="facts" type="file" accept=".json,application/json" required></label><button>Calculer le profil descriptif</button></form><section id="lynch-profile" aria-live="polite"><h2>Profil de croissance</h2><p id="profile-summary">Aucun profil SEC chargé.</p><dl id="profile-evidence" class="profile-grid"></dl><p id="profile-disclaimer" class="warning-copy">Recherche descriptive uniquement; aucun signal ni ordre n’est généré.</p></section><p id="peg" aria-live="polite"></p><pre id="result" aria-live="polite">Aucune analyse ponctuelle exécutée.</pre></div></details>
+<p class="footer-note">LynchGrowth · données sources traçables · simulation non certifiée · aucun courtier connecté</p>
+</main>
 <script>
 const form=document.getElementById('form'), result=document.getElementById('result');
 const cik=document.getElementById('cik'), ticker=document.getElementById('ticker');
@@ -29,92 +24,19 @@ const facts=document.getElementById('facts'), mkd=document.getElementById('mkd')
 const price=document.getElementById('price'), peg=document.getElementById('peg');
 const profileSummary=document.getElementById('profile-summary');
 const profileEvidence=document.getElementById('profile-evidence');
-document.getElementById('asof').value=new Date().toISOString().slice(0,10);
-const categoryLabels={SLOW_GROWER:'Slow grower',STALWART:'Stalwart',FAST_GROWER:'Fast grower',
-  CYCLICAL:'Cyclical',TURNAROUND:'Turnaround',DECLINING:'Declining',UNCLASSIFIED:'Unclassified'};
-function showProfile(data){
-  profileEvidence.replaceChildren();
-  const profile=data?.lynch_profile;
-  if(!profile){profileSummary.textContent='SEC growth profile was not returned.';return;}
-  const category=categoryLabels[profile.category]||'Not classified';
-  profileSummary.textContent=profile.status==='AVAILABLE'
-    ?'Category: '+category+' · point-in-time cutoff: '+(data.fundamentals_as_of||profile.as_of)
-    :'Category unavailable: '+(profile.reason||'SEC facts are incomplete or inconsistent')
-      +' · cutoff: '+(data.fundamentals_as_of||profile.as_of||'unavailable');
-  const latest=profile.latest;
-  const entries=[
-    ['Data source',profile.source||data.source||'SEC Company Facts'],
-    ['EPS CAGR',typeof profile.eps_cagr==='number'?(100*profile.eps_cagr).toFixed(2)+' %':'Unavailable'],
-    ['Revenue CAGR',typeof profile.revenue_cagr==='number'?(100*profile.revenue_cagr).toFixed(2)+' %':'Unavailable'],
-    ['Growth consistency score',profile.growth_consistency_score==null?'Unavailable':profile.growth_consistency_score+'/100'],
-    ['Fiscal period',latest?latest.period_start+' to '+latest.period_end:'Unavailable'],
-    ['SEC filing date',latest?.filed||'Unavailable'],
-    ['SEC accession',latest?.accession||'Unavailable'],
-    ['Filing provenance',profile.provenance_complete?'Complete':'Incomplete'],
-  ];
-  for(const [label,value] of entries){
-    const term=document.createElement('dt'),description=document.createElement('dd');
-    term.textContent=label;description.textContent=value;
-    profileEvidence.append(term,description);
-  }
-  document.getElementById('profile-disclaimer').textContent=
-    'Descriptive SEC research only. This profile does not generate a signal or make the instrument PAPER eligible.';
-}
-function updateInputs(){
-  const hasCik=Boolean(cik.value.trim()), hasTicker=Boolean(ticker.value.trim());
-  const automatic=hasCik||hasTicker, fromMkd=Boolean(mkd.value.trim());
-  ticker.disabled=hasCik; cik.disabled=hasTicker;
-  facts.disabled=automatic; facts.required=!automatic;
-  mkd.required=automatic;
-  price.disabled=fromMkd; price.required=!fromMkd;
-}
-cik.addEventListener('input',updateInputs);
-ticker.addEventListener('input',updateInputs);
-mkd.addEventListener('input',updateInputs);
-form.addEventListener('submit',async e=>{
-  e.preventDefault();
-  peg.textContent=''; result.textContent='Running…'; profileSummary.textContent='Calculating the SEC point-in-time profile…'; profileEvidence.replaceChildren();
-  try{
-    const body={
-      currency:document.getElementById('currency').value,
-      as_of:document.getElementById('asof').value
-    };
-    if(ticker.value.trim())body.ticker=ticker.value.trim();
-    else if(cik.value.trim())body.cik=Number(cik.value);
-    else body.companyfacts=JSON.parse(await facts.files[0].text());
-    if(mkd.value.trim())body.mkd_instrument_id=mkd.value.trim();
-    else body.price=Number(price.value);
-    const response=await fetch('/api/screen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    const data=await response.json();
-    if(response.ok)peg.textContent='PEG '+(data.peg==null?'unavailable':data.peg.toFixed(2));
-    showProfile(data);
-    result.textContent=JSON.stringify(data,null,2);
-  }catch(error){profileSummary.textContent='SEC growth profile unavailable.';profileEvidence.replaceChildren();result.textContent='Unable to run screen: '+error.message}
-});
-async function loadPaperStatus(){
-  const target=document.getElementById('paper-status');
-  const title=target.querySelector('h2');
-  target.replaceChildren(title);
-  try{
-    const response=await fetch('/api/paper/status',{cache:'no-store'});
-    const status=await response.json();
-    if(!response.ok)throw new Error('status unavailable');
-    const summary=document.createElement('p');
-    summary.textContent='Mode: '+status.mode+' · Initial capital: '+status.initial_capital_eur+' EUR · PAPER eligible: no';
-    target.appendChild(summary);
-    const cash=document.createElement('p');
-    cash.textContent='Cash: '+(status.cash_eur??'unavailable')+' · Equity: '+(status.equity_eur??'unavailable')+' · Open positions: '+(status.positions?.length??0);
-    target.appendChild(cash);
-    const list=document.createElement('ul');
-    for(const reason of (status.ineligibility_reasons||[])){
-      const item=document.createElement('li'); item.textContent=reason; list.appendChild(item);
-    }
-    target.appendChild(list);
-    if(status.data_notice){const notice=document.createElement('p');notice.textContent=status.data_notice;target.appendChild(notice);}
-  }catch{
-    target.appendChild(document.createTextNode('Portfolio status unavailable; no PAPER activity is enabled.'));
-  }
-}
-updateInputs();
-loadPaperStatus();
+const parisToday=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+document.getElementById('asof').value=parisToday;
+const categoryLabels={SLOW_GROWER:'Croissance lente',STALWART:'Grande entreprise stable',FAST_GROWER:'Croissance rapide',CYCLICAL:'Cyclique',TURNAROUND:'Retournement',DECLINING:'Déclin',UNCLASSIFIED:'Non classée'};
+const fmt=(value,digits=2)=>typeof value==='number'&&Number.isFinite(value)?new Intl.NumberFormat('fr-FR',{maximumFractionDigits:digits}).format(value):'—';
+function textCell(row,value,className=''){const cell=document.createElement('td');if(className)cell.className=className;cell.textContent=value==null?'—':String(value);row.appendChild(cell);return cell;}
+function showProfile(data){profileEvidence.replaceChildren();const profile=data?.lynch_profile;if(!profile){profileSummary.textContent='Profil SEC indisponible.';return;}const category=categoryLabels[profile.category]||'Non classée';profileSummary.textContent=profile.status==='AVAILABLE'?'Catégorie : '+category+' · cutoff : '+(data.fundamentals_as_of||profile.as_of):'Profil indisponible : '+(profile.reason||'faits incomplets')+' · cutoff : '+(data.fundamentals_as_of||profile.as_of||'indisponible');const latest=profile.latest;const entries=[['Source',profile.source||data.source||'SEC Company Facts'],['Croissance EPS',typeof profile.eps_cagr==='number'?fmt(100*profile.eps_cagr)+' %':'Indisponible'],['Croissance chiffre d’affaires',typeof profile.revenue_cagr==='number'?fmt(100*profile.revenue_cagr)+' %':'Indisponible'],['Régularité de croissance',profile.growth_consistency_score==null?'Indisponible':profile.growth_consistency_score+'/100'],['Période fiscale',latest?latest.period_start+' à '+latest.period_end:'Indisponible'],['Dépôt SEC',latest?.filed||'Indisponible'],['Accession SEC',latest?.accession||'Indisponible'],['Provenance du dépôt',profile.provenance_complete?'Complète':'Incomplète']];for(const [label,value] of entries){const term=document.createElement('dt'),description=document.createElement('dd');term.textContent=label;description.textContent=value;profileEvidence.append(term,description);}document.getElementById('profile-disclaimer').textContent='Recherche SEC descriptive uniquement. Ce profil ne produit aucun signal ni ordre PAPER.';}
+function updateInputs(){const hasCik=Boolean(cik.value.trim()),hasTicker=Boolean(ticker.value.trim()),automatic=hasCik||hasTicker,fromMkd=Boolean(mkd.value.trim());ticker.disabled=hasCik;cik.disabled=hasTicker;facts.disabled=automatic;facts.required=!automatic;mkd.required=automatic;price.disabled=fromMkd;price.required=!fromMkd;}
+function setBadge(el,label,kind){el.textContent=label;el.className='tag '+(kind||'');}
+function renderRanking(report){const target=document.getElementById('ranking-rows');target.replaceChildren();const rows=report?.ranking||[];if(!rows.length){textCell(target.insertRow(),'Aucun instrument classé pour ce cycle. Les exclusions et blockers ci-dessous restent la source de décision.','empty');target.firstChild.colSpan=9;return;}rows.forEach((item,index)=>{const row=target.insertRow();textCell(row,index+1);textCell(row,item.ticker||item.symbol,'ticker');textCell(row,(item.mic||'—')+' · '+(item.currency||'—'));textCell(row,categoryLabels[item.category]||item.category||'—');textCell(row,fmt(item.score,1));textCell(row,fmt(item.metrics?.peg));textCell(row,item.metrics?.eps_cagr==null?'—':fmt(item.metrics.eps_cagr*100)+' %');textCell(row,(item.market?.close==null?'—':fmt(item.market.close))+' · '+(item.market?.date||'—'));textCell(row,'Recherche seulement'+(item.paper_eligible===false?' · PAPER bloqué':''));});}
+function renderExclusions(report){const target=document.getElementById('excluded-rows');target.replaceChildren();const rows=report?.excluded||[];setBadge(document.getElementById('excluded-badge'),String(report?.excluded_count??rows.length),rows.length?'warn':'');if(!rows.length){const row=target.insertRow();textCell(row,'Aucune exclusion dans ce rapport.','empty');row.firstChild.colSpan=4;return;}for(const item of rows){const row=target.insertRow();textCell(row,item.ticker||item.symbol,'ticker');textCell(row,item.mic);textCell(row,item.currency);textCell(row,item.reason||item.status,'reason');}}
+function showReport(result){const badge=document.getElementById('report-badge');const report=result?.report;if(result?.status!=='AVAILABLE'||!report){setBadge(badge,result?.status==='INVALID'?'Rapport invalide':'Rapport absent','blocked');document.getElementById('report-warning').textContent=result?.reason||'Aucun rapport de scan quotidien n’est disponible.';renderRanking(null);renderExclusions(null);return;}setBadge(badge,report.status==='OK'?'Scan terminé':'Scan bloqué',report.status==='OK'?'good':'blocked');document.getElementById('report-warning').textContent=report.persistent_warning||'Rapport de recherche; aucune qualification financière ou autorisation PAPER.';document.getElementById('scan-time').textContent='Dernière exécution : '+report.as_of;document.getElementById('analyzed-count').textContent=fmt(report.instruments_analyzed,0);document.getElementById('ranked-count').textContent=fmt(report.ranked_count,0);document.getElementById('excluded-count').textContent=fmt(report.excluded_count,0)+' instruments exclus';renderRanking(report);renderExclusions(report);}
+function showDiagnostics(data){const state=document.getElementById('scan-state');state.textContent=data?.status==='BLOCKED'?'Bloqué':data?.status||'Indisponible';setBadge(document.getElementById('data-badge'),data?.status==='DIAGNOSTICS_AVAILABLE'?'Prérequis disponibles':'Prérequis bloquants',data?.status==='DIAGNOSTICS_AVAILABLE'?'good':'blocked');document.getElementById('next-run').textContent=data?.next_run||'Non confirmé';const blockers=data?.blockers||['Diagnostic quotidien indisponible'];const target=document.getElementById('daily-diagnostics');target.textContent='Univers confirmé : '+(data?.dated_universe_entries??0)+' · Contact SEC valide : '+(data?.sec_contact_configured?'oui':'non')+' · Ledger : '+(data?.ledger_status||'indisponible')+' · Échéance timer : '+(data?.next_run||'non confirmée');const list=document.createElement('ul');list.className='blockers';for(const blocker of blockers){const item=document.createElement('li');item.textContent=blocker;list.appendChild(item);}target.appendChild(list);if(data?.latest_daily_scan?.as_of){document.getElementById('scan-time').textContent='Dernière exécution : '+data.latest_daily_scan.as_of;document.getElementById('analyzed-count').textContent=fmt(data.latest_daily_scan.instruments_analyzed,0);document.getElementById('ranked-count').textContent=fmt(data.latest_daily_scan.ranked_count,0);document.getElementById('excluded-count').textContent=fmt(data.latest_daily_scan.excluded_count,0)+' instruments exclus';}}
+function showPaper(data){document.getElementById('cash-value').textContent=data?.cash_eur==null?'Indisponible':fmt(Number(data.cash_eur))+' EUR';document.getElementById('position-count').textContent=(data?.positions?.length??0)+' / '+(data?.trade_count??0);const list=document.getElementById('paper-blockers');list.replaceChildren();for(const reason of data?.ineligibility_reasons||['Aucun statut PAPER disponible.']){const item=document.createElement('li');item.textContent=reason;list.appendChild(item);}document.getElementById('paper-notice').textContent=data?.data_notice||'Simulation non certifiée; exécution réelle désactivée.';}
+async function loadDashboard(){const caption=document.getElementById('cycle-caption');caption.textContent='Actualisation des diagnostics en lecture seule…';try{const [diagnosticResponse,reportResponse,paperResponse]=await Promise.all([fetch('/api/research/daily/status',{cache:'no-store'}),fetch('/api/research/daily/latest',{cache:'no-store'}),fetch('/api/paper/status',{cache:'no-store'})]);const [diagnostics,latest,paper]=await Promise.all([diagnosticResponse.json(),reportResponse.json(),paperResponse.json()]);showDiagnostics(diagnostics);showReport(latest);showPaper(paper);caption.textContent='Mise à jour : '+new Date().toLocaleString('fr-FR',{timeZone:'Europe/Paris'})+' · appels GET uniquement';}catch{caption.textContent='État des sources indisponible; aucune action PAPER n’est déclenchée.';setBadge(document.getElementById('data-badge'),'API indisponible','blocked');}}
+document.getElementById('refresh').addEventListener('click',loadDashboard);form.addEventListener('submit',async e=>{e.preventDefault();peg.textContent='';result.textContent='Calcul en cours…';profileSummary.textContent='Calcul du profil point-in-time…';profileEvidence.replaceChildren();try{const body={currency:document.getElementById('currency').value,as_of:document.getElementById('asof').value};if(ticker.value.trim())body.ticker=ticker.value.trim();else if(cik.value.trim())body.cik=Number(cik.value);else body.companyfacts=JSON.parse(await facts.files[0].text());if(mkd.value.trim())body.mkd_instrument_id=mkd.value.trim();else body.price=Number(price.value);const response=await fetch('/api/screen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await response.json();if(response.ok)peg.textContent='PEG '+(data.peg==null?'indisponible':fmt(data.peg));showProfile(data);result.textContent=JSON.stringify(data,null,2);}catch(error){profileSummary.textContent='Profil SEC indisponible.';profileEvidence.replaceChildren();result.textContent='Analyse impossible : '+error.message;}});[cik,ticker,mkd].forEach(el=>el.addEventListener('input',updateInputs));updateInputs();loadDashboard();
 </script></body></html>
