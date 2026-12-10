@@ -170,10 +170,11 @@ def lynch_profile(companyfacts, currency, as_of):
 
 
 def sec_annual_eps(companyfacts, currency, as_of):
-    """Select diluted annual EPS from 10-K filings known at the cutoff.
+    """Select accession-bound annual EPS from 10-K filings known at the cutoff.
 
     Restatements replace earlier values only once their filing is known. A fiscal
     year must cover roughly twelve months; quarterly and instant facts are ignored.
+    Conflicting or accession-incomplete facts in the latest four fiscal periods fail closed.
     """
     if currency not in ("USD", "EUR"):
         raise ValueError("unsupported currency")
@@ -181,34 +182,20 @@ def sec_annual_eps(companyfacts, currency, as_of):
     if cutoff.isoformat() != as_of or cutoff > date.today():
         raise ValueError("invalid evaluation date")
     try:
-        facts = companyfacts["facts"]["us-gaap"]["EarningsPerShareDiluted"]["units"].get(currency + "/shares", [])
+        facts = companyfacts["facts"]["us-gaap"]["EarningsPerShareDiluted"]["units"]
     except (KeyError, TypeError, AttributeError):
         raise ValueError("SEC diluted EPS facts are missing") from None
-    if not isinstance(facts, list):
+    if not isinstance(facts, dict):
         raise ValueError("invalid SEC EPS facts")
-    selected = {}
-    for fact in facts:
-        if not isinstance(fact, dict) or fact.get("form") not in ("10-K", "10-K/A") or fact.get("fp") != "FY":
-            continue
-        try:
-            start = date.fromisoformat(fact["start"])
-            end = date.fromisoformat(fact["end"])
-            filed = date.fromisoformat(fact["filed"])
-            value = fact["val"]
-        except (KeyError, TypeError, ValueError):
-            continue
-        if not 330 <= (end - start).days <= 400 or filed < end or filed > cutoff or end > cutoff:
-            continue
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
-            continue
-        previous = selected.get(end)
-        if previous is None or filed > previous[0]:
-            selected[end] = (filed, value)
-        elif filed == previous[0] and value != previous[1]:
-            raise ValueError("conflicting SEC EPS facts on same filing date")
-    return [{"period_end": end.isoformat(), "published": filed.isoformat(),
-             "currency": currency, "eps": value}
-            for end, (filed, value) in sorted(selected.items())]
+    selected = _annual_provenance_facts(
+        companyfacts, ("EarningsPerShareDiluted",), currency + "/shares", cutoff)
+    relevant_periods = sorted(selected)[-4:]
+    if any(selected[period].get("status") != "AVAILABLE" for period in relevant_periods):
+        raise ValueError("conflicting or accession-incomplete SEC EPS facts")
+    return [{"period_end": end.isoformat(), "published": row["filed"].isoformat(),
+             "accession": row["accession"], "currency": currency, "eps": row["value"]}
+            for (start, end), row in sorted(selected.items())
+            if row.get("status") == "AVAILABLE"]
 
 
 def screen(payload, *, market_reader=observed_history, clock=None):

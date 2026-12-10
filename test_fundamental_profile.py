@@ -20,6 +20,19 @@ def synthetic_facts():
     }}}
 
 
+def complete_slow_grower_facts():
+    facts = synthetic_facts()
+    eps = facts["facts"]["us-gaap"]["EarningsPerShareDiluted"]["units"]["USD/shares"]
+    revenue = facts["facts"]["us-gaap"]["RevenueFromContractWithCustomerExcludingAssessedTax"]["units"]["USD"]
+    for index, row in enumerate(eps):
+        row["val"] = 1.04 ** index
+        revenue[index]["val"] = 100 * 1.04 ** index
+    latest = eps[-1]
+    facts["facts"]["us-gaap"]["CommonStockDividendsPerShareDeclared"] = {
+        "units": {"USD/shares": [{**latest, "val": 0.20}]}}
+    return facts
+
+
 class LynchFundamentalProfileTests(unittest.TestCase):
     def test_category_uses_provenanced_eps_and_revenue(self):
         result = lynch_profile(synthetic_facts(), "USD", "2026-01-01")
@@ -42,6 +55,30 @@ class LynchFundamentalProfileTests(unittest.TestCase):
         self.assertIsNone(result["latest"])
         self.assertFalse(result["paper_eligible"])
         self.assertFalse(result["signal_generated"])
+
+    def test_incomplete_latest_issuer_profile_is_explicitly_unresolved(self):
+        facts = copy.deepcopy(synthetic_facts())
+        facts["facts"]["us-gaap"]["RevenueFromContractWithCustomerExcludingAssessedTax"]["units"]["USD"].pop()
+        result = lynch_profile(facts, "USD", "2026-01-01")
+        self.assertEqual(result["status"], "UNRESOLVED")
+        self.assertEqual(result["reason"], "LATEST_EPS_REVENUE_NOT_FROM_SAME_PROVENANCED_FILING")
+        self.assertIsNone(result["category"])
+        self.assertNotIn("eps_cagr", result)
+
+    def test_profile_cutoff_uses_prior_filing_until_restatement_is_filed(self):
+        facts = synthetic_facts()
+        latest_eps = facts["facts"]["us-gaap"]["EarningsPerShareDiluted"]["units"]["USD/shares"][-1]
+        latest_revenue = facts["facts"]["us-gaap"]["RevenueFromContractWithCustomerExcludingAssessedTax"]["units"]["USD"][-1]
+        facts["facts"]["us-gaap"]["EarningsPerShareDiluted"]["units"]["USD/shares"].append({
+            **latest_eps, "filed": "2025-03-01", "accn": "0000001234-25-999999", "val": 5.0})
+        facts["facts"]["us-gaap"]["RevenueFromContractWithCustomerExcludingAssessedTax"]["units"]["USD"].append({
+            **latest_revenue, "filed": "2025-03-01", "accn": "0000001234-25-999999", "val": 500.0})
+
+        before_restatement = lynch_profile(facts, "USD", "2025-02-28")
+        after_restatement = lynch_profile(facts, "USD", "2025-03-01")
+        self.assertEqual(before_restatement["latest"]["accession"], latest_eps["accn"])
+        self.assertEqual(after_restatement["latest"]["accession"], "0000001234-25-999999")
+        self.assertNotEqual(before_restatement["eps_cagr"], after_restatement["eps_cagr"])
 
     def test_cutoff_excludes_later_fiscal_filing(self):
         result = lynch_profile(synthetic_facts(), "USD", "2024-02-01")

@@ -20,12 +20,13 @@ def eps_facts():
             "filed": f"{year + 1}-02-01",
             "form": "10-K",
             "fp": "FY",
+            "accn": f"0000000123-{year + 1 - 2000:02d}-{year - 2020 + 1:06d}",
             "val": 2 * 1.2 ** (year - 2021),
         })
     # Restatement filed on the price date must not be used by a same-day screen.
     annual.append({
         "start": "2024-01-01", "end": "2024-12-31", "filed": "2025-03-01",
-        "form": "10-K/A", "fp": "FY", "val": 99,
+        "form": "10-K/A", "fp": "FY", "accn": "0000000123-25-000001", "val": 99,
     })
     return {
         "entityName": "Example Corp",
