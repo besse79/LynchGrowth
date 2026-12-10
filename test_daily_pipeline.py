@@ -68,6 +68,8 @@ class DailyPipelineTests(unittest.TestCase):
         self.assertEqual(row["market"]["source"], "MKD_OBSERVED")
         self.assertEqual(row["category"], "SLOW_GROWER")
         self.assertEqual(row["category_rejection_reason"], "CATEGORY_FACTS_MISSING")
+        self.assertEqual(row["metrics"]["consecutive_positive_eps_years"], 4)
+        self.assertIn("dividend_yield_pct", row["category_policy"]["missing_metrics"])
         self.assertFalse(row["paper_eligible"])
         self.assertEqual(result["paper"]["mode"], "RESEARCH_ONLY")
         self.assertFalse(result["paper"]["paper_enabled"])

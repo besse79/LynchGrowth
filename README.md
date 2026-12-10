@@ -64,8 +64,12 @@ Chaque entrée d'univers doit aussi préciser symbole, MIC, dates de validité,
 devise et l'UUID confirmé; les tickers ambiguës sont exclus. Les rapports horodatés et `latest.json` sont enregistrés dans
 `~/.local/state/lynchgrowth/daily-research`. Le rapport montre le PEG descriptif,
 le profil point-in-time, le classement de recherche et les rejets de la politique
-catégorielle (y compris les champs manquants). Un classement n'autorise jamais un
-ordre. La politique de référence est `evidence/paper-data-policy-2026-12-08.md`
+catégorielle (y compris les champs manquants). Le profil expose séparément le nombre
+d'années EPS consécutives positives; cette mesure ne remplace pas l'entrée stratégique
+`stable_eps_years`. Le rendement du dividende n'est calculé que si le fait annuel par
+action provient du même dépôt et de la même période que le profil EPS/revenus. Un
+classement n'autorise jamais un ordre. La politique de référence est
+`evidence/paper-data-policy-2026-12-08.md`
 dans Trading Factory. Les unités systemd dans `deploy/systemd/lynchgrowth-daily-research@.*` sont
 des modèles à installer après déploiement contrôlé; elles ne sont ni copiées ni
 activées par ce changement. Le mode demeure `RESEARCH_ONLY`, sans création de

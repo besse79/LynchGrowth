@@ -11,6 +11,10 @@ _LYNCH_REVENUE_TAGS = (
     "SalesRevenueNet",
     "Revenues",
 )
+_LYNCH_DIVIDEND_TAGS = (
+    "CommonStockDividendsPerShareDeclared",
+    "CommonStockDividendsPerShareCashPaid",
+)
 _LYNCH_FORMS = {"10-K", "10-K/A"}
 _SEC_ACCESSION = re.compile(r"^[0-9]{10}-[0-9]{2}-[0-9]{6}$")
 
@@ -74,6 +78,8 @@ def lynch_profile(companyfacts, currency, as_of):
     eps = _annual_provenance_facts(
         companyfacts, ("EarningsPerShareDiluted",), currency + "/shares", cutoff)
     revenue = _annual_provenance_facts(companyfacts, _LYNCH_REVENUE_TAGS, currency, cutoff)
+    dividends = _annual_provenance_facts(
+        companyfacts, _LYNCH_DIVIDEND_TAGS, currency + "/shares", cutoff)
     periods = sorted(set(eps) | set(revenue))
     matched = []
     for period in periods:
@@ -89,8 +95,19 @@ def lynch_profile(companyfacts, currency, as_of):
                         "provenance_complete": True})
     newest_end = max((period[1] for period in periods), default=None)
     latest = matched[-1] if matched and matched[-1]["period_end"] == (newest_end.isoformat() if newest_end else None) else None
+    latest_dividend = None
+    if latest is not None:
+        period_key = (date.fromisoformat(latest["period_start"]),
+                      date.fromisoformat(latest["period_end"]))
+        dividend = dividends.get(period_key)
+        if (dividend and dividend.get("status") == "AVAILABLE"
+                and dividend.get("filed") == date.fromisoformat(latest["filed"])
+                and dividend.get("accession") == latest["accession"]):
+            latest_dividend = dividend["value"]
     base = {"status": "UNRESOLVED", "category": None, "as_of": as_of,
-            "source": "SEC_COMPANYFACTS", "periods": matched[-4:], "latest": latest,
+            "source": "SEC_COMPANYFACTS", "periods": matched[-4:],
+            "annual_history": matched, "latest": latest,
+            "annual_dividend_per_share": latest_dividend,
             "provenance_complete": False, "paper_eligible": False,
             "signal_generated": False}
     if latest is None:
@@ -104,6 +121,19 @@ def lynch_profile(companyfacts, currency, as_of):
         return {**base, "latest": latest, "reason": "NONCONTIGUOUS_FISCAL_HISTORY"}
     eps_values = [row["eps"] for row in rows]
     revenue_values = [row["revenue"] for row in rows]
+    # This observable fact-derived count is distinct from the strategy's
+    # stable_eps_years metric. Positive EPS alone does not establish stability.
+    consecutive_positive_eps_years = 0
+    for index in range(len(matched) - 1, -1, -1):
+        current = matched[index]
+        if current["eps"] <= 0:
+            break
+        if index < len(matched) - 1:
+            following = matched[index + 1]
+            if (date.fromisoformat(following["period_start"])
+                    - date.fromisoformat(current["period_end"])).days != 1:
+                break
+        consecutive_positive_eps_years += 1
     sign_changes = sum((a <= 0) != (b <= 0) for a, b in zip(eps_values, eps_values[1:]))
     def cagr(values):
         if values[0] <= 0 or values[-1] <= 0:
@@ -131,6 +161,7 @@ def lynch_profile(companyfacts, currency, as_of):
                       zip(eps_values, eps_values[1:], revenue_values, revenue_values[1:]))
     return {**base, "status": "AVAILABLE", "category": category,
             "eps_cagr": eps_growth, "revenue_cagr": revenue_growth,
+            "consecutive_positive_eps_years": consecutive_positive_eps_years,
             "growth_consistency_score": round(100 * consistency / 3),
             "score_method": "100 times the fraction of three annual intervals where both EPS and revenue increased; descriptive only",
             "periods": rows, "latest": latest, "provenance_complete": True,

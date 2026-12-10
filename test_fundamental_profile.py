@@ -26,6 +26,8 @@ class LynchFundamentalProfileTests(unittest.TestCase):
         self.assertEqual(result["status"], "AVAILABLE")
         self.assertEqual(result["category"], "SLOW_GROWER")
         self.assertEqual(result["growth_consistency_score"], 100)
+        self.assertEqual(result["consecutive_positive_eps_years"], 4)
+        self.assertEqual(len(result["annual_history"]), 4)
         self.assertEqual(result["latest"]["accession"], "0000001234-24-000004")
         self.assertTrue(result["provenance_complete"])
         self.assertFalse(result["paper_eligible"])
@@ -46,6 +48,25 @@ class LynchFundamentalProfileTests(unittest.TestCase):
         self.assertEqual(result["status"], "UNRESOLVED")
         self.assertEqual(result["latest"]["period_end"], "2022-12-31")
         self.assertEqual(result["reason"], "INSUFFICIENT_FOUR_YEAR_HISTORY")
+
+    def test_dividend_metric_requires_same_period_filing_and_unit(self):
+        facts = synthetic_facts()
+        eps = facts["facts"]["us-gaap"]["EarningsPerShareDiluted"]["units"]["USD/shares"][-1]
+        facts["facts"]["us-gaap"]["CommonStockDividendsPerShareDeclared"] = {
+            "units": {"USD/shares": [{**eps, "val": 0.25}]}}
+        result = lynch_profile(facts, "USD", "2026-01-01")
+        self.assertEqual(result["annual_dividend_per_share"], 0.25)
+
+        dividend_fact = facts["facts"]["us-gaap"]["CommonStockDividendsPerShareDeclared"]["units"]["USD/shares"][0]
+        dividend_fact["accn"] = "0000001234-24-999999"
+        result = lynch_profile(facts, "USD", "2026-01-01")
+        self.assertIsNone(result["annual_dividend_per_share"])
+
+        dividend_fact["accn"] = eps["accn"]
+        facts["facts"]["us-gaap"]["CommonStockDividendsPerShareCashPaid"] = {
+            "units": {"USD/shares": [{**eps, "val": 0.30}]}}
+        result = lynch_profile(facts, "USD", "2026-01-01")
+        self.assertIsNone(result["annual_dividend_per_share"])
 
 
 if __name__ == "__main__":
