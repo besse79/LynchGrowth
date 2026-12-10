@@ -9,7 +9,7 @@ WorkingDirectory=%h/trading-factory-closure/lynchgrowth/releases/%i
 EnvironmentFile=-%h/.config/lynchgrowth/sec.env
 Environment=LYNCHGROWTH_UNIVERSE=%h/.config/lynchgrowth/universe.json
 Environment=LYNCHGROWTH_REPORT_DIR=%h/.local/state/lynchgrowth/daily-research
-ExecStart=/usr/bin/python3 -B -m server --port 3014
+ExecStart=%h/trading-factory-closure/lynchgrowth/releases/%i/.venv/bin/python -B -m server --port 3014
 Restart=on-failure
 RestartSec=3s
 TimeoutStopSec=10s
