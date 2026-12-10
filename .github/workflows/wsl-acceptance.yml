@@ -14,14 +14,19 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - name: Install runtime dependencies in an isolated venv
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/lynchgrowth-wsl-venv"
+          "$RUNNER_TEMP/lynchgrowth-wsl-venv/bin/python" -m pip install --disable-pip-version-check --no-input -r requirements-runtime.txt
       - name: WSL and unit tests
         run: |
           set -euo pipefail
           grep -qi microsoft /proc/sys/kernel/osrelease
-          python3 -m unittest discover -v
+          "$RUNNER_TEMP/lynchgrowth-wsl-venv/bin/python" -m unittest discover -v
       - name: Isolated HTTP acceptance
         run: |
-          python3 - <<'PY'
+          "$RUNNER_TEMP/lynchgrowth-wsl-venv/bin/python" - <<'PY'
           import json, threading, urllib.request, urllib.error
           from http.server import ThreadingHTTPServer
           from server import Handler
@@ -31,7 +36,8 @@ jobs:
           base = "http://127.0.0.1:" + str(server.server_port)
           try:
               with urllib.request.urlopen(base, timeout=10) as response:
-                  assert b"Research only" in response.read()
+                  page = response.read()
+                  assert b"Recherche uniquement." in page and b"RESEARCH_ONLY" in page
               payload = request_data()
               req = urllib.request.Request(base + "/api/screen", data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
               with urllib.request.urlopen(req, timeout=10) as response:
