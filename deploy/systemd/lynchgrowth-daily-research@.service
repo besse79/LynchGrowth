@@ -9,6 +9,8 @@ EnvironmentFile=-%h/.config/lynchgrowth/sec.env
 EnvironmentFile=-%h/.config/lynchgrowth/paper.env
 Environment=LYNCHGROWTH_UNIVERSE=%h/.config/lynchgrowth/universe.json
 Environment=LYNCHGROWTH_REPORT_DIR=%h/.local/state/lynchgrowth/daily-research
+Environment=LYNCH_PAPER_AUTOMATION_ENABLED=false
+Environment=LYNCH_PAPER_DRY_RUN=true
 ExecStart=/usr/bin/python3 -B -m daily_pipeline
 NoNewPrivileges=true
 PrivateTmp=true
