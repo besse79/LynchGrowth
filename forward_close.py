@@ -1,0 +1,241 @@
+"""Forward-only companion for the validated daily scan. No broker or schema setup."""
+import json
+import os
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+import psycopg
+from market_calendar import expected_sessions
+from observed_fx import observed_rate
+from paper_orchestration import ACCOUNT_ID, _validate_signal
+from paper_portfolio import PostgresPaperLedger, size_long_position
+
+RULE = 'PEG_CROSS_1_CATEGORY_70_STOP_10_V1'
+
+
+def instant(value):
+    dt = datetime.fromisoformat(value)
+    if dt.utcoffset() is None:
+        raise ValueError('missing timestamp zone')
+    return dt
+
+
+def ready(row):
+    if row['status'] != 'RESEARCH_RANKED':
+        return False
+    p = row['category_policy']
+    return (p['status'] == 'RESEARCH_RANKED' and p.get('simulation_candidate') is True
+            and 70 <= p['score'] <= 100 and row['profile']['provenance_complete'] is True
+            and row['profile']['latest']['accession']
+            and 0 < row['metrics']['peg'] <= 1)
+
+
+def evidence(row, now):
+    m = row['market']
+    day = date.fromisoformat(m['date'])
+    sessions = expected_sessions(row['mic'], day, now.date(), as_of=now)
+    if (sessions != [day] or row['status'] not in ('RESEARCH_RANKED', 'MARK_ONLY')
+            or m['source'] != 'MKD_OBSERVED' or m['quality_status'] != 'staged_unverified'
+            or m['provider'] != 'yahoo' or m['revision'] < 1
+            or not instant(m['published_at']) <= instant(m['observed_at']) ==
+            instant(m['first_available_at']) <= instant(m['ingested_at']) <= now
+            or not row['identity_valid_from'] <= m['date']
+            or (row['identity_valid_to'] and row['identity_valid_to'] <= now.date().isoformat())):
+        raise ValueError('identity, calendar or MKD evidence unavailable')
+    filing = row['profile']['latest']
+    if not filing['accession'] or filing['filed'] >= m['date']:
+        raise ValueError('SEC filing cutoff unavailable')
+    fx = observed_rate(day, now) if row['currency'] == 'USD' else {'eur_per_unit': '1'}
+    return {**m, **fx, 'instrument_id': row['instrument_id'], 'market_date': m['date'],
+            'market_price': m['close'], 'expected_sessions_after_market': [],
+            'currency': row['currency'], 'fundamentals_filed_at': filing['filed'],
+            'accession': filing['accession'], 'mic': row['mic'], 'cik': row['cik'],
+            'warning': 'staged_unverified / PAPER only'}
+
+
+def consecutive(earlier, row, now):
+    if any(earlier[k] != row[k] for k in ('instrument_id','symbol','mic','currency','cik',
+                                          'identity_valid_from','identity_valid_to')):
+        return False
+    start, end = [date.fromisoformat(r['market']['date']) for r in (earlier, row)]
+    return start < end and expected_sessions(row['mic'], start, end, as_of=now) == [start, end]
+
+
+def entry(previous, row, now):
+    return (previous is not None and previous['status'] == 'RESEARCH_RANKED' and consecutive(previous, row, now)
+            and previous['profile']['latest']['accession'] == row['profile']['latest']['accession']
+            and previous['metrics']['peg'] > 1 and ready(row))
+
+
+def after_signal(at, row):
+    import exchange_calendars as xcals
+    close = xcals.get_calendar(row["mic"]).session_close(row["market"]["date"])
+    return instant(at) < close.to_pydatetime() <= instant(row["market"]["published_at"])
+
+
+def held_observation(previous, now):
+    """Maintain stops and marks if the research screen no longer ranks a holding."""
+    from mkd_observations import observed_history
+    end = now.date() - timedelta(days=1)
+    start = date.fromisoformat(previous['market']['date'])
+    history = observed_history(previous['instrument_id'], currency=previous['currency'],
+        mic=previous['mic'], start=start, end=end, as_of=now)
+    ident = history['instrument_identity']
+    if (ident['symbol'] != previous['symbol'] or ident['provider'] != 'yahoo'
+            or ident['valid_from'][:10] != previous['identity_valid_from']
+            or (ident.get('valid_to') or '')[:10] != (previous.get('identity_valid_to') or '')):
+        raise ValueError('holding identity changed')
+    actual = [date.fromisoformat(item['date']) for item in history['items']]
+    if not actual or actual != expected_sessions(previous['mic'], start, end, as_of=now):
+        raise ValueError('missing held instrument session')
+    return {**previous, 'status': 'MARK_ONLY', 'metrics': {'peg': None},
+            'market': {**history['items'][-1], 'source': 'MKD_OBSERVED'}}
+
+
+def execute(ledger, state, rows, status, now, approved):
+    held = {p['instrument_id']: p for p in status['positions']}
+    previous = state.get('rows', {})
+    pending = {}
+    proof = {}
+    fills = []
+    marks = {}
+    cash = Decimal(status['cash_eur'])
+    equity = cash
+    for iid, pos in held.items():
+        if iid not in rows:
+            rows[iid] = held_observation(previous[iid], now)
+        ev = evidence(rows[iid], now)
+        if pos['currency'] != ev['currency']:
+            raise ValueError('held currency changed')
+        equity += Decimal(str(ev['market_price'])) * Decimal(ev['eur_per_unit']) * pos['quantity']
+        marks[iid] = ev
+    if approved and state.get('rule') == RULE:
+        for iid, side in state['pending'].items():
+            old, row = previous[iid], rows.get(iid)
+            if row and row['market']['date'] == old['market']['date']:
+                pending[iid] = side
+                if side == 'BUY':
+                    proof[iid] = state['crossing_evidence'][iid]
+                continue
+            if not row or not consecutive(old, row, now):
+                if side == 'SELL':
+                    raise ValueError('exit missing first subsequent session')
+                continue
+            at = state['at']
+            ev = marks.get(iid) or evidence(row, now)
+            if (instant(at) >= instant(ev['observed_at'])
+                    or not after_signal(at, row)):
+                raise ValueError('fill must be on a new session after signal')
+            price = Decimal(str(ev['market_price']))
+            params = dict(account_id=ACCOUNT_ID, instrument_id=iid, side=side,
+                          price=price, currency=row['currency'], signal_at=at,
+                          executed_at=now.isoformat(), evidence=ev)
+            if side == 'SELL':
+                pos = held[iid]
+                reason = exit_rule(old, pos)
+                if not reason:
+                    raise ValueError('exit trigger not confirmed')
+                ledger.apply_fill(**params, quantity=pos['quantity'], stop_price=None,
+                                  exit_reason=reason, idempotency_key=f'lg-exit-{iid}-{at}')
+                del marks[iid]
+            elif side == 'BUY' and iid not in held and ready(old) and ready(row):
+                if old['profile']['latest']['accession'] != ev['accession']:
+                    continue
+                baseline = state['crossing_evidence'][iid]
+                if not entry(baseline, old, instant(at)):
+                    raise ValueError('unverified PEG crossing')
+                ev['entry_rule'] = RULE
+                ev['prior_peg'] = baseline['metrics']['peg']
+                ev['signal_peg'] = old['metrics']['peg']
+                ev['prior_market'] = baseline['market']
+                ev['signal_market'] = old['market']
+                stop = price * Decimal('0.90')
+                signal = dict(status='CONFIRMED', side='BUY', source='LYNCH_STRATEGY',
+                              rule_id=RULE, signal_id=f'{RULE}-{iid}-{at}', instrument_id=iid,
+                              currency=row['currency'], signal_at=at, execution_at=now.isoformat(),
+                              evidence=ev, strategy_evidence=old['category_policy'], stop_price=str(stop))
+                key = _validate_signal(signal, old)[-1]
+                qty = size_long_position(cash_eur=cash, equity_eur=equity, price=price,
+                                         eur_per_unit=ev['eur_per_unit'], stop_price=stop,
+                                         open_positions=len(held))
+                if not qty:
+                    continue
+                ledger.apply_fill(**params, quantity=qty, stop_price=stop, idempotency_key=key,
+                                  strategy_evidence=old['category_policy'])
+                marks[iid] = ev
+            else:
+                continue
+            fills.append([iid, side])
+    if approved:
+        for row in rows.values():
+            if ready(row):
+                evidence(row, now)
+        for iid, pos in held.items():
+            if iid in marks and exit_rule(rows[iid], pos):
+                pending[iid] = 'SELL'
+        candidates = [i for i in rows if i not in marks and i not in held
+                      and entry(previous.get(i), rows[i], now)]
+        if len(candidates) == 1 and 'BUY' not in pending.values():
+            iid = candidates[0]
+            pending[iid] = 'BUY'
+            proof[iid] = previous[iid]
+    valuation = ledger.mark_to_market(account_id=ACCOUNT_ID,
+        valuation_date=now.date().isoformat(), valuation_at=now.isoformat(),
+        marks=[dict(instrument_id=i, currency=e['currency'], price=e['market_price'],
+                    eur_per_unit=e['eur_per_unit'], evidence=e) for i,e in marks.items()])
+    return dict(at=now.isoformat(), rows=rows, pending=pending, fills=fills, crossing_evidence=proof,
+                rule=RULE if approved else None, valuation=valuation, real_orders=0)
+
+
+def exit_rule(row, pos):
+    if Decimal(str(row['market']['close'])) <= Decimal(pos['stop_price']):
+        return 'STOP'
+    if row['metrics']['peg'] is not None and row['metrics']['peg'] > 1:
+        return 'THESIS_INVALIDATION'
+
+
+def close(db, directory, now, approved=False):
+    if db.info.dbname != 'lynchgrowth_paper':
+        raise ValueError('unexpected ledger')
+    report = json.loads((directory/'latest.json').read_text())
+    cutoff = instant(report['as_of'])
+    if (report['source_policy'] != 'SEC_COMPANYFACTS_PLUS_READ_ONLY_MKD'
+            or report['status'] != 'OK' or report['paper_execution']['status'] != 'NO_SIGNAL'
+            or not now - timedelta(hours=2) <= cutoff <= now or cutoff.date() != now.date()):
+        raise ValueError('fresh completed scan with no competing execution required')
+    rows = {r['instrument_id']: r for r in report['ranking']}
+    if len(rows) != len(report['ranking']):
+        raise ValueError('ambiguous scanner rows')
+    target = directory/'forward.json'
+    state = json.loads(target.read_text()) if target.exists() else {}
+    if state and instant(state['at']).date() >= now.date():
+        return 'already closed'
+    if not db.autocommit:
+        raise ValueError("standalone session required")
+    ledger = PostgresPaperLedger(db)
+    status = ledger.read_status(ACCOUNT_ID)
+    if status['status'] != 'AVAILABLE' or Decimal(status['initial_cash_eur']) != 500:
+        raise ValueError('existing isolated account required')
+    if status['last_valuation'] and status['last_valuation']['date'] >= now.date().isoformat():
+        raise ValueError('valuation exists without matching state, reconcile before retry')
+    with db.transaction():
+        db.execute('SELECT pg_advisory_xact_lock(30142026)')
+        result = execute(ledger, state, rows, status, now, approved)
+        with NamedTemporaryFile('w', dir=directory, delete=False) as out:
+            json.dump(result, out, allow_nan=False)
+            out.flush()
+            os.fsync(out.fileno())
+    os.replace(out.name, target)
+    return result['valuation']
+
+
+if __name__ == '__main__':
+    approved = (os.getenv('LYNCH_ENTRY_RULE') == RULE
+                and os.getenv('LYNCH_PAPER_AUTOMATION_ENABLED') == 'true'
+                and os.getenv('LYNCH_PAPER_DRY_RUN') == 'false')
+    with psycopg.connect(os.environ['LYNCH_PAPER_DSN'], autocommit=True) as db:
+        if not db.execute("SELECT pg_try_advisory_lock(30142026)").fetchone()[0]:
+            raise RuntimeError("concurrent daily close")
+        close(db, Path(os.environ['LYNCHGROWTH_REPORT_DIR']), datetime.now(timezone.utc), approved)
