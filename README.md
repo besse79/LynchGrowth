@@ -43,8 +43,8 @@ to loopback port 3014 for WSL localhost forwarding. The unit reads the SEC
 contact file optionally, keeps system/home protections enabled, and can write
 only the SEC cache and research state directories. It exposes research routes
 only; no PAPER enable flag, order route, or account creation is configured by
-the web service. Run the independent daily research timer separately when its
-SEC contact and explicitly confirmed universe are configured.
+the web service. Automatic daily MKD/SEC scanning uses the paginated exact-match
+discovery below and does not require a hand-maintained ticker list.
 
 The optional “Analyse ponctuelle complémentaire” panel remains available for a
 single descriptive screen. A user may provide local SEC Company Facts JSON, or
@@ -81,11 +81,13 @@ reste sans effet si le scanner n'émet pas de `paper_signal` explicite confirmé
 Elle ne crée ni compte ni schéma, vérifie les preuves et limites du ledger existant,
 et utilise sa clé idempotente. Toute écriture requiert en plus
 `LYNCH_PAPER_AUTOMATION_ENABLED=true`; `LYNCH_PAPER_DRY_RUN=true` interdit les
-écritures. Les unités systemd dans `deploy/systemd/lynchgrowth-daily-research@.*`
-sont des modèles à installer après déploiement contrôlé; elles ne sont ni copiées ni
-activées par ce changement. Une configuration optionnelle
-`~/.config/lynchgrowth/paper.env` peut fournir le DSN et ces deux commutateurs,
-mais l'automatisation reste inactive par défaut. La politique de référence est
+écritures. Après installation d’une release, exécutez
+`scripts/install_daily_research.sh <release-sha>` pour copier les fichiers SEC et
+ledger existants en mode `0600`, installer les unités systemd et activer le timer
+quotidien. Le script sauvegarde les configurations antérieures et les restaure si
+le redémarrage ou l’activation du timer échoue. Il garde explicitement l’exécution
+PAPER désactivée et le mode dry-run tant qu’aucun signal confirmé ni aucune recette
+de passage à PAPER ne sont validés. La politique de référence est
 `evidence/paper-data-policy-2026-12-08.md` dans Trading Factory.
 
 Le scan exige le contrat MKD enrichi: identité courante explicite et, par barre,
