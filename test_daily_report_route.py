@@ -30,6 +30,9 @@ class DailyReportRouteTests(unittest.TestCase):
             "as_of": "2026-12-10T09:00:00+00:00", "status": "OK",
             "instruments_analyzed": 1, "ranked_count": 1, "excluded_count": 0,
             "persistent_warning": "staged_unverified — research only",
+            "paper_execution": {"status": "NO_SIGNAL", "signals": 0,
+                                "ledger_writes": 0, "real_orders": 0,
+                                "paper_enabled": False, "secret": "must-not-be-returned"},
             "ranking": [{"ticker": "SYNTH", "symbol": "SYNTH", "mic": "XNAS",
                          "currency": "USD", "score": 61.0, "cik": 123,
                          "metrics": {"peg": 0.8}, "paper_eligible": False,
@@ -48,6 +51,8 @@ class DailyReportRouteTests(unittest.TestCase):
         self.assertEqual(row["ticker"], "SYNTH")
         self.assertNotIn("cik", row)
         self.assertFalse(row["paper_eligible"])
+        self.assertEqual(result["report"]["paper_execution"]["status"], "NO_SIGNAL")
+        self.assertNotIn("secret", result["report"]["paper_execution"])
 
     def test_missing_latest_report_is_explicitly_unavailable(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -73,7 +78,7 @@ class DailyReportRouteTests(unittest.TestCase):
         page = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
         for marker in ("/api/research/daily/status", "/api/research/daily/latest",
                        "Classement de recherche", "Instruments exclus", "RESEARCH_ONLY",
-                       "textContent=value"):
+                       "textContent=value", "Orchestration PAPER"):
             self.assertIn(marker, page)
         self.assertNotIn("innerHTML", page)
 
