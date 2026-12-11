@@ -424,6 +424,16 @@ class PostgresPaperLedger:
                     "paper_enabled": False, "paper_eligible": False,
                 }
 
+    def has_idempotency_key(self, key):
+        """Read-only duplicate check; apply_fill still enforces uniqueness atomically."""
+        if not isinstance(key, str) or not key:
+            raise ValueError("idempotency key is required")
+        with self.connection.transaction():
+            with self.connection.cursor() as cur:
+                cur.execute("SET TRANSACTION READ ONLY")
+                cur.execute("SELECT 1 FROM lg_paper_trade WHERE idempotency_key=%s", (key,))
+                return cur.fetchone() is not None
+
 
 def read_status_from_dsn(dsn, account_id="lynchgrowth-paper-500-eur"):
     """Read-only optional status probe; never initializes schema or creates an account."""

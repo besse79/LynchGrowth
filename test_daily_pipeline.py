@@ -74,9 +74,9 @@ class DailyPipelineTests(unittest.TestCase):
         self.assertFalse(result["paper"]["account_creation"])
         self.assertEqual(result["paper"]["status"], "BLOCKED")
         self.assertFalse(result["paper"]["live_execution_authorized"])
-        self.assertIn("LYNCH_ENTRY_SIGNAL_TO_LEDGER_NOT_ENABLED", result["paper"]["blockers"])
+        self.assertIn("NO_CONFIRMED_ENTRY_SIGNAL", result["paper"]["blockers"])
         self.assertIn("LYNCH_PAPER_DSN_NOT_CONFIGURED", result["paper"]["blockers"])
-        self.assertIn("non certifiées", result["persistent_warning"])
+        self.assertIn("jamais certifiées", result["persistent_warning"])
         self.assertEqual(self.calls, [("resolve", "SYNTH"), ("sec", 1234567)])
 
     def test_contact_and_identity_fail_closed_before_network(self):
@@ -191,6 +191,25 @@ class DailyPipelineTests(unittest.TestCase):
             another = persist_report(report, directory)
             self.assertNotEqual(history, another)
             self.assertEqual(len(list(Path(directory).glob("daily-*.json"))), 2)
+
+    def test_daily_job_persists_paper_orchestration_summary_without_signal(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        from daily_pipeline import main
+
+        with tempfile.TemporaryDirectory() as directory:
+            output = StringIO()
+            with patch.dict("os.environ", {"LYNCHGROWTH_REPORT_DIR": directory}, clear=True):
+                with redirect_stdout(output):
+                    self.assertEqual(main(["--output-dir", directory]), 0)
+            latest = json.loads((Path(directory) / "latest.json").read_text())
+            emitted = json.loads(output.getvalue())
+            self.assertEqual(latest, emitted)
+            self.assertEqual(latest["paper_execution"]["status"], "BLOCKED")
+            self.assertEqual(latest["paper_execution"]["reason"], "SCAN_NOT_OK")
+            self.assertEqual(latest["paper_execution"]["ledger_writes"], 0)
+            self.assertEqual(latest["paper_execution"]["real_orders"], 0)
 
 
 if __name__ == "__main__":

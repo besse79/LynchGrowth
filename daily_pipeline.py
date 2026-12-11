@@ -202,7 +202,10 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
         rows.append(row)
     ranked = sorted((r for r in rows if r["status"] == "RESEARCH_RANKED"),
                     key=lambda r: (-float(r["score"]), r.get("ticker") or ""))
-    paper_blockers = ["LYNCH_ENTRY_SIGNAL_TO_LEDGER_NOT_ENABLED"]
+    # A research rank/category candidate is not an entry signal. The scanner
+    # currently emits no confirmed BUY signal, so the existing ledger adapter
+    # must remain idle until a strategy rule supplies one explicitly.
+    paper_blockers = ["NO_CONFIRMED_ENTRY_SIGNAL"]
     if user_agent is None:
         paper_blockers.append("SEC_CONTACT_NOT_CONFIGURED")
     if not os.getenv("LYNCH_PAPER_DSN"):
@@ -216,7 +219,7 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
         "instruments_analyzed": len(rows), "ranked_count": len(ranked),
         "excluded_count": len(rows) - len(ranked), "ranking": ranked,
         "excluded": [r for r in rows if r["status"] != "RESEARCH_RANKED"],
-        "persistent_warning": "Données MKD staged_unverified: non certifiées et recherche uniquement. Aucun signal, ordre, compte ou écriture PAPER n'est créé. Toute future simulation PAPER isolée exige identité courante, provenance fournisseur/révision/publication/première disponibilité, séance complète au calendrier, devise EUR/USD, fraîcheur et horodatages non futurs.",
+        "persistent_warning": "Données MKD staged_unverified: elles ne sont jamais certifiées ici. Le PAPER ne peut consommer qu'un signal d'entrée explicite confirmé, avec identité, calendrier, devise, fraîcheur, point-in-time et provenance valides; aucun ordre réel n'est possible.",
         "paper": {"mode": "RESEARCH_ONLY", "status": "BLOCKED",
                   "paper_enabled": False, "paper_eligible": False,
                   "live_execution_authorized": False, "account_creation": False,
@@ -355,6 +358,12 @@ def main(argv=None):
                       "detail": type(exc).__name__,
                       "paper": {"mode": "RESEARCH_ONLY", "paper_enabled": False,
                                 "paper_eligible": False, "account_creation": False}}
+    from paper_orchestration import run_paper_orchestration
+    enabled = os.getenv("LYNCH_PAPER_AUTOMATION_ENABLED", "").strip().lower() == "true"
+    dry_run = os.getenv("LYNCH_PAPER_DRY_RUN", "").strip().lower() == "true"
+    result["paper_execution"] = run_paper_orchestration(
+        result, dsn=os.getenv("LYNCH_PAPER_DSN"), enabled=enabled, dry_run=dry_run,
+    )
     output = json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
     if args.output_dir:
         persist_report(result, args.output_dir)

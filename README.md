@@ -54,12 +54,18 @@ Chaque entrée d'univers doit aussi préciser symbole, MIC, dates de validité,
 devise et l'UUID confirmé; les tickers ambiguës sont exclus. Les rapports horodatés et `latest.json` sont enregistrés dans
 `~/.local/state/lynchgrowth/daily-research`. Le rapport montre le PEG descriptif,
 le profil point-in-time, le classement de recherche et les rejets de la politique
-catégorielle (y compris les champs manquants). Un classement n'autorise jamais un
-ordre. La politique de référence est `evidence/paper-data-policy-2026-12-08.md`
-dans Trading Factory. Les unités systemd dans `deploy/systemd/lynchgrowth-daily-research@.*` sont
-des modèles à installer après déploiement contrôlé; elles ne sont ni copiées ni
-activées par ce changement. Le mode demeure `RESEARCH_ONLY`, sans création de
-compte ni écriture de transactions.
+catégorielle (y compris les champs manquants). Un classement n'est pas un signal
+d'entrée. Le job persiste aussi le résultat de l'orchestration PAPER; celle-ci
+reste sans effet si le scanner n'émet pas de `paper_signal` explicite confirmé.
+Elle ne crée ni compte ni schéma, vérifie les preuves et limites du ledger existant,
+et utilise sa clé idempotente. Toute écriture requiert en plus
+`LYNCH_PAPER_AUTOMATION_ENABLED=true`; `LYNCH_PAPER_DRY_RUN=true` interdit les
+écritures. Les unités systemd dans `deploy/systemd/lynchgrowth-daily-research@.*`
+sont des modèles locaux à installer après déploiement contrôlé; elles ne sont ni
+copiées ni activées par ce changement. Une configuration optionnelle
+`~/.config/lynchgrowth/paper.env` peut fournir le DSN et ces deux commutateurs,
+mais l'automatisation reste inactive par défaut. La politique de référence est
+`evidence/paper-data-policy-2026-12-08.md` dans Trading Factory.
 
 Le scan exige le contrat MKD enrichi: identité courante explicite et, par barre,
 fournisseur, révision, publication, première disponibilité, ingestion et qualité.
