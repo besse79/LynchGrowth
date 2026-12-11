@@ -165,6 +165,40 @@ class DailyPipelineTests(unittest.TestCase):
         self.assertEqual(result["excluded"][0]["reason"], "SEC_CONTACT_NOT_CONFIGURED")
         self.assertEqual(self.calls, [])
 
+    def test_auto_universe_revalidates_exact_sec_issuer_name_before_companyfacts(self):
+        item = dict(self.universe[0],
+                    identity_confirmation_source="EXACT_SEC_TICKER_AND_ISSUER_NAME",
+                    sec_issuer_name="SYNTHETIC TEST ENTITY")
+        result = run_daily_scan(
+            [item], as_of=self.as_of, sec_user_agent="QA Research qa@example.com",
+            cache_dir="/tmp/unused",
+            resolver=lambda *_a, **_kw: {"ticker": "SYNTH", "cik": 1234567,
+                                         "title": "DIFFERENT ISSUER"},
+            sec_fetcher=lambda *_a, **_kw: self.fail(
+                "Company Facts must not be fetched after the issuer mapping changes"),
+            market_reader=lambda *_a, **_kw: self.fail(
+                "MKD bars must not be requested after the issuer mapping changes"),
+        )
+        self.assertEqual(result["ranked_count"], 0)
+        self.assertEqual(result["excluded"][0]["reason"],
+                         "SEC_ISSUER_MAPPING_CHANGED_AFTER_UNIVERSE_DISCOVERY")
+
+    def test_unresolved_fundamental_profile_is_reported_without_attribute_error(self):
+        def unresolved_profile(*_args, **_kwargs):
+            return {"score": 55, "peg": 0.9,
+                    "lynch_profile": {"status": "UNRESOLVED", "latest": None,
+                                      "reason": "LATEST_EPS_REVENUE_NOT_FROM_SAME_PROVENANCED_FILING"}}
+
+        result = run_daily_scan(
+            self.universe, as_of=self.as_of, sec_user_agent="QA Research qa@example.com",
+            cache_dir="/tmp/unused", resolver=self.resolve, sec_fetcher=self.sec,
+            market_reader=lambda *a, **k: market_doc(), screen_function=unresolved_profile,
+        )
+        self.assertEqual(result["ranked_count"], 0)
+        self.assertEqual(result["excluded"][0]["reason"],
+                         "LYNCH_PROFILE_UNRESOLVED:"
+                         "LATEST_EPS_REVENUE_NOT_FROM_SAME_PROVENANCED_FILING")
+
     def test_expected_exchange_session_rejects_stale_quote(self):
         result = run_daily_scan(
             self.universe, as_of=self.as_of, sec_user_agent="QA Research qa@example.com",

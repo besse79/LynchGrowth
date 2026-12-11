@@ -10,6 +10,12 @@ from research import screen
 from sec_download import fetch_companyfacts, resolve_cik, validate_user_agent
 from mkd_observations import observed_history
 from market_calendar import expected_sessions, identity_contains
+from mkd_sec_universe import (
+    discover_sec_confirmed_universe,
+    fetch_mkd_universe,
+    fetch_sec_ticker_records,
+    normalized_issuer_name,
+)
 
 
 def _identity_bound_date(value):
@@ -83,6 +89,13 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
             cik = mapping.get("cik")
             if mapping.get("ticker") != ticker or type(cik) is not int or cik < 1:
                 raise ValueError("SEC_TICKER_MAPPING_INVALID")
+            if (item.get("identity_confirmation_source") ==
+                    "EXACT_SEC_TICKER_AND_ISSUER_NAME"):
+                expected_issuer = item.get("sec_issuer_name")
+                if (not isinstance(expected_issuer, str)
+                        or normalized_issuer_name(mapping.get("title"))
+                        != normalized_issuer_name(expected_issuer)):
+                    raise ValueError("SEC_ISSUER_MAPPING_CHANGED_AFTER_UNIVERSE_DISCOVERY")
             market_start = now.date() - timedelta(days=14)
             market_end = now.date() - timedelta(days=1)
             market = market_reader(
@@ -166,6 +179,11 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
                 clock=lambda: now,
             )
             profile = result.get("lynch_profile", {})
+            if not isinstance(profile, dict):
+                raise ValueError("LYNCH_PROFILE_INVALID")
+            if profile.get("status") != "AVAILABLE" or not isinstance(profile.get("latest"), dict):
+                profile_reason = profile.get("reason") or "UNRESOLVED"
+                raise ValueError("LYNCH_PROFILE_UNRESOLVED:" + str(profile_reason))
             category = profile.get("category")
             mapped_category = category.lower() if isinstance(category, str) else None
             metrics = {"peg": result.get("peg"), "market_price": quote.get("close")}
@@ -200,6 +218,9 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
                 "symbol": symbol.upper(), "mic": mic.upper(),
                 "identity_valid_from": valid_from.isoformat(),
                 "identity_valid_to": valid_to.isoformat() if valid_to else None,
+                "identity_confirmation_source": item.get(
+                    "identity_confirmation_source", "OPERATOR_CONFIRMED_CONFIG"),
+                "sec_issuer_name": item.get("sec_issuer_name"),
                 "sec_ticker_mapping": mapping,
                 "sec_cache_file": Path(cache_file).name,
                 "currency": currency, "score": result["score"],
@@ -359,18 +380,17 @@ def main(argv=None):
     import os
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--universe", default=os.getenv("LYNCHGROWTH_UNIVERSE"))
+    parser.add_argument("--universe", default=None,
+                        help="explicit, operator-curated universe (otherwise discover MKD+SEC automatically)")
+    parser.add_argument("--confirmed-universe", default=os.getenv("LYNCHGROWTH_UNIVERSE"),
+                        help="optional existing operator-confirmed mappings supplementing automatic discovery")
+    parser.add_argument("--mkd-api-base", default=os.getenv("MKD_API_URL"))
     parser.add_argument("--cache-dir", default=os.getenv("SEC_CACHE_DIR", str(Path.home()/".cache/lynchgrowth/sec")))
     parser.add_argument("--output", default="-")
     parser.add_argument("--output-dir", default=os.getenv("LYNCHGROWTH_REPORT_DIR"))
     args = parser.parse_args(argv)
     now = datetime.now(timezone.utc)
-    if not args.universe:
-        result = {"status": "BLOCKED", "as_of": now.isoformat(),
-                  "reason": "LYNCHGROWTH_UNIVERSE_NOT_CONFIGURED",
-                  "paper": {"mode": "RESEARCH_ONLY", "paper_enabled": False,
-                            "paper_eligible": False, "account_creation": False}}
-    else:
+    if args.universe:
         try:
             with open(args.universe, encoding="utf-8") as handle:
                 universe = json.load(handle)
@@ -380,6 +400,58 @@ def main(argv=None):
         except (OSError, ValueError, TypeError) as exc:
             result = {"status": "BLOCKED", "as_of": now.isoformat(),
                       "reason": "UNIVERSE_CONFIGURATION_INVALID",
+                      "detail": type(exc).__name__,
+                      "paper": {"mode": "RESEARCH_ONLY", "paper_enabled": False,
+                                "paper_eligible": False, "account_creation": False}}
+    else:
+        user_agent = os.getenv("SEC_USER_AGENT")
+        try:
+            user_agent = validate_user_agent(user_agent)
+            mkd = fetch_mkd_universe(now, base_url=args.mkd_api_base)
+            sec = fetch_sec_ticker_records(user_agent, args.cache_dir)
+            overrides = []
+            if args.confirmed_universe:
+                try:
+                    with open(args.confirmed_universe, encoding="utf-8") as handle:
+                        overrides = json.load(handle)
+                except FileNotFoundError:
+                    # The automatic exact SEC/MKD join remains usable without
+                    # a configured override file; absence is visible below.
+                    overrides = []
+            discovery = discover_sec_confirmed_universe(
+                mkd["items"], sec["records"], as_of=now,
+                configured_overrides=overrides,
+            )
+            result = run_daily_scan(
+                discovery["eligible"], as_of=now, sec_user_agent=user_agent,
+                cache_dir=args.cache_dir,
+            )
+            analysis_excluded = result.get("excluded", [])
+            result["universe_discovery"] = {
+                key: value for key, value in discovery.items() if key != "eligible"
+            }
+            result["universe_discovery"].update({
+                "mkd_source": mkd["source"],
+                "mkd_identity_only": mkd["identity_only"],
+                "sec_mapping_source": sec["source"],
+                "sec_mapping_fetched_at": sec["fetched_at"],
+                "sec_mapping_cached": sec["cached"],
+                "confirmed_universe_count": len(discovery["eligible"]),
+            })
+            result["research_rows_scanned"] = len(discovery["eligible"])
+            result["instruments_analyzed"] = discovery["total_mkd_identities"]
+            result["excluded_count"] = discovery["excluded_count"] + len(analysis_excluded)
+            result["excluded"] = discovery["excluded"] + analysis_excluded
+            if not discovery["eligible"]:
+                result["status"] = "BLOCKED"
+                result["reason"] = "NO_SEC_CONFIRMED_MKD_IDENTITIES"
+                result["paper"].update({
+                    "status": "BLOCKED", "paper_enabled": False,
+                    "paper_eligible": False,
+                })
+        except (OSError, ValueError, TypeError) as exc:
+            result = {"status": "BLOCKED", "as_of": now.isoformat(),
+                      "reason": "AUTOMATIC_MKD_SEC_UNIVERSE_DISCOVERY_FAILED",
                       "detail": type(exc).__name__,
                       "paper": {"mode": "RESEARCH_ONLY", "paper_enabled": False,
                                 "paper_eligible": False, "account_creation": False}}
