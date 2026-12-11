@@ -37,7 +37,7 @@ class LynchFundamentalProfileTests(unittest.TestCase):
     def test_category_uses_provenanced_eps_and_revenue(self):
         result = lynch_profile(synthetic_facts(), "USD", "2026-01-01")
         self.assertEqual(result["status"], "AVAILABLE")
-        self.assertEqual(result["category"], "SLOW_GROWER")
+        self.assertEqual(result["category"], "STALWART")
         self.assertEqual(result["growth_consistency_score"], 100)
         self.assertEqual(result["consecutive_positive_eps_years"], 4)
         self.assertEqual(len(result["annual_history"]), 4)
@@ -45,6 +45,20 @@ class LynchFundamentalProfileTests(unittest.TestCase):
         self.assertTrue(result["provenance_complete"])
         self.assertFalse(result["paper_eligible"])
         self.assertFalse(result["signal_generated"])
+
+    def test_category_follows_eps_growth_when_revenue_growth_is_lower(self):
+        facts = synthetic_facts()
+        eps = facts["facts"]["us-gaap"]["EarningsPerShareDiluted"]["units"]["USD/shares"]
+        revenue = facts["facts"]["us-gaap"]["RevenueFromContractWithCustomerExcludingAssessedTax"]["units"]["USD"]
+        for index in range(4):
+            eps[index]["val"] = 1.25 ** index
+            revenue[index]["val"] = 100 * (1.04 ** index)
+
+        result = lynch_profile(facts, "USD", "2026-01-01")
+
+        self.assertEqual(result["category"], "FAST_GROWER")
+        self.assertAlmostEqual(result["eps_cagr"], 0.25)
+        self.assertAlmostEqual(result["revenue_cagr"], 0.04)
 
     def test_mismatched_filing_is_not_combined_or_replaced_by_old_period(self):
         facts = copy.deepcopy(synthetic_facts())

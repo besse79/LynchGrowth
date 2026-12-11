@@ -151,10 +151,13 @@ def lynch_profile(companyfacts, currency, as_of):
     elif eps_values[0] <= 0 < eps_values[-1] and sign_changes == 1:
         category = "TURNAROUND"
     elif all(value > 0 for value in eps_values) and eps_growth is not None and revenue_growth is not None:
-        conservative_growth = min(eps_growth, revenue_growth)
-        category = ("DECLINING" if conservative_growth < 0 else
-                    "SLOW_GROWER" if conservative_growth < 0.10 else
-                    "STALWART" if conservative_growth < 0.20 else "FAST_GROWER")
+        # Lynch growth categories are based on earnings growth. Revenue CAGR is
+        # retained as separate evidence and is checked by the category policy;
+        # using min(EPS, revenue) here made this label disagree with the policy,
+        # which evaluates eps_growth_pct.
+        category = ("DECLINING" if eps_growth < 0 else
+                    "SLOW_GROWER" if eps_growth <= 0.05 else
+                    "STALWART" if eps_growth <= 0.15 else "FAST_GROWER")
     else:
         category = "UNCLASSIFIED"
     consistency = sum(a < b and c < d for a, b, c, d in
