@@ -54,6 +54,21 @@ def latest_daily_report(report_dir):
         for key in ("as_of", "status", "reason", "instruments_analyzed", "ranked_count",
                     "excluded_count", "persistent_warning"):
             summary[key] = report.get(key)
+        paper_execution = report.get("paper_execution")
+        if paper_execution is not None:
+            if not isinstance(paper_execution, dict):
+                raise ValueError("DAILY_SCAN_REPORT_INVALID")
+            execution_status = paper_execution.get("status")
+            allowed_execution_statuses = {
+                "NO_SIGNAL", "BLOCKED", "DISABLED", "DRY_RUN", "EXECUTED", "DUPLICATE",
+            }
+            if execution_status not in allowed_execution_statuses:
+                raise ValueError("DAILY_SCAN_REPORT_INVALID")
+            summary["paper_execution"] = {
+                key: paper_execution.get(key)
+                for key in ("status", "reason", "signals", "ledger_writes", "real_orders",
+                            "quantity", "paper_enabled")
+            }
         summary["ranking"] = [
             {key: row.get(key) for key in (
                 "ticker", "symbol", "mic", "currency", "score", "score_basis", "metrics",
