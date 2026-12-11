@@ -82,8 +82,8 @@ Elle ne crée ni compte ni schéma, vérifie les preuves et limites du ledger ex
 et utilise sa clé idempotente. Toute écriture requiert en plus
 `LYNCH_PAPER_AUTOMATION_ENABLED=true`; `LYNCH_PAPER_DRY_RUN=true` interdit les
 écritures. Après installation d’une release, exécutez
-`scripts/install_daily_research.sh <release-sha>` pour copier les fichiers SEC et
-ledger existants en mode `0600`, installer les unités systemd et activer le timer
+`scripts/install_daily_research.sh <release-sha>` pour copier les fichiers SEC,
+ledger et univers confirmé existants en mode `0600`, installer les unités systemd et activer le timer
 quotidien. Le script sauvegarde les configurations antérieures et les restaure si
 le redémarrage ou l’activation du timer échoue. Il garde explicitement l’exécution
 PAPER désactivée et le mode dry-run tant qu’aucun signal confirmé ni aucune recette

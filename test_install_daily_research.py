@@ -51,10 +51,17 @@ class InstallDailyResearchTests(unittest.TestCase):
         self.fake_systemctl.chmod(0o755)
         self.sec_source = self.root / "approved-sec.env"
         self.paper_source = self.root / "existing-paper.env"
+        self.universe_source = self.root / "confirmed-universe.json"
         self.sec_source.write_text(SEC_USER_AGENT)
         self.paper_source.write_text(PAPER_ENV)
+        self.universe_source.write_text(
+            '[{"ticker":"AAPL","symbol":"AAPL","mic":"XNAS",'
+            '"currency":"USD","instrument_id":"e33f9e36-8645-fe53-7556-79e6ab700a5c",'
+            '"valid_from":"2026-11-27","identity_confirmed":true}]\n'
+        )
         self.sec_source.chmod(0o600)
         self.paper_source.chmod(0o600)
+        self.universe_source.chmod(0o600)
         self.deploy_root = self.home / "trading-factory-closure/lynchgrowth"
         release = self.deploy_root / "releases" / RELEASE_SHA
         release.mkdir(parents=True)
@@ -85,7 +92,8 @@ class InstallDailyResearchTests(unittest.TestCase):
         if extra_env:
             env.update(extra_env)
         return subprocess.run(
-            ["bash", str(INSTALLER), RELEASE_SHA, str(self.sec_source), str(self.paper_source)],
+            ["bash", str(INSTALLER), RELEASE_SHA, str(self.sec_source),
+             str(self.paper_source), str(self.universe_source)],
             text=True,
             capture_output=True,
             env=env,
@@ -105,8 +113,10 @@ class InstallDailyResearchTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((cfg / "sec.env").read_text(), SEC_USER_AGENT)
         self.assertEqual((cfg / "paper.env").read_text(), PAPER_ENV)
+        self.assertEqual((cfg / "universe.json").read_text(), self.universe_source.read_text())
         self.assertEqual(stat.S_IMODE((cfg / "sec.env").stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE((cfg / "paper.env").stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE((cfg / "universe.json").stat().st_mode), 0o600)
         service = (unit_dir / "lynchgrowth-daily-research@.service").read_text()
         self.assertIn("LYNCH_PAPER_AUTOMATION_ENABLED=false", service)
         self.assertIn("LYNCH_PAPER_DRY_RUN=true", service)
@@ -137,6 +147,7 @@ class InstallDailyResearchTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.home / ".config/lynchgrowth/sec.env").exists())
         self.assertFalse((self.home / ".config/lynchgrowth/paper.env").exists())
+        self.assertFalse((self.home / ".config/lynchgrowth/universe.json").exists())
         self.assertFalse((self.home / ".config/systemd/user/lynchgrowth-daily-research@.service").exists())
         self.assertFalse((self.home / ".config/systemd/user/lynchgrowth-daily-research@.timer").exists())
 

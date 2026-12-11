@@ -3,10 +3,10 @@ set -euo pipefail
 umask 077
 
 usage() {
-    printf 'Usage: %s <40-character-release-sha> [sec-env] [paper-env]\n' "$0" >&2
+    printf 'Usage: %s <40-character-release-sha> [sec-env] [paper-env] [confirmed-universe.json]\n' "$0" >&2
     exit 2
 }
-[[ $# -ge 1 && $# -le 3 ]] || usage
+[[ $# -ge 1 && $# -le 4 ]] || usage
 release_sha="$1"
 [[ "$release_sha" =~ ^[0-9a-f]{40}$ ]] || usage
 
@@ -17,6 +17,7 @@ release_root="$deploy_root/releases"
 release="$release_root/$release_sha"
 sec_source="${2:-$home/trading-factory-closure/paper-ledgers/config/lynchgrowth-sec.env}"
 paper_source="${3:-$home/trading-factory-closure/paper-ledgers/config/lynchgrowth.env}"
+universe_source="${4:-$home/trading-factory-closure/paper-ledgers/config/lynchgrowth-universe.json}"
 config_dir="$home/.config/lynchgrowth"
 unit_dir="$home/.config/systemd/user"
 unit_dropin_dir="$unit_dir/lynchgrowth-research.service.d"
@@ -29,6 +30,34 @@ fail() { printf 'LynchGrowth daily research setup failed: %s\n' "$1" >&2; exit 1
 [[ -d "$release" ]] || fail "the requested release is not installed"
 [[ -f "$sec_source" && -r "$sec_source" ]] || fail "SEC environment source is absent or unreadable"
 [[ -f "$paper_source" && -r "$paper_source" ]] || fail "existing PAPER ledger environment source is absent or unreadable"
+[[ -f "$universe_source" && -r "$universe_source" ]] || fail "existing confirmed universe is absent or unreadable"
+
+python3 - "$universe_source" <<'PY' || exit 1
+import json
+import sys
+import uuid
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as source:
+        rows = json.load(source)
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("universe must be a non-empty list")
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("universe rows must be objects")
+        if (not isinstance(row.get("ticker"), str) or not row["ticker"].strip()
+                or not isinstance(row.get("symbol"), str) or not row["symbol"].strip()
+                or not isinstance(row.get("mic"), str) or len(row["mic"]) != 4
+                or row.get("currency") not in ("EUR", "USD")
+                or row.get("identity_confirmed") is not True):
+            raise ValueError("universe row is incomplete or unconfirmed")
+        uuid.UUID(str(row.get("instrument_id", "")))
+        if not isinstance(row.get("valid_from"), str) or not row["valid_from"]:
+            raise ValueError("universe identity validity is absent")
+except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+    print(f"LynchGrowth daily research setup failed: confirmed universe is invalid ({type(exc).__name__})", file=sys.stderr)
+    raise SystemExit(1)
+PY
 
 python3 - "$sec_source" "$paper_source" <<'PY' || exit 1
 import re
@@ -77,6 +106,7 @@ chmod 700 "$backup"
 files=(
     "$config_dir/sec.env"
     "$config_dir/paper.env"
+    "$config_dir/universe.json"
     "$unit_dir/$service_template"
     "$unit_dir/$timer_template"
     "$unit_dropin_dir/20-paper-ledger.conf"
@@ -148,6 +178,7 @@ install_or_preserve() {
 
 install_or_preserve "$sec_source" "$config_dir/sec.env" 0600
 install_or_preserve "$paper_source" "$config_dir/paper.env" 0600
+install_or_preserve "$universe_source" "$config_dir/universe.json" 0600
 install_or_preserve "$release/deploy/systemd/$service_template" "$unit_dir/$service_template" 0644
 install_or_preserve "$release/deploy/systemd/$timer_template" "$unit_dir/$timer_template" 0644
 install_or_preserve "$release/deploy/systemd/lynchgrowth-research.service.d/20-paper-ledger.conf" \
