@@ -1,28 +1,31 @@
 # LynchGrowth
 
-A local, research-only PEG screen. SEC data collection is free and automatic only after
-a real SEC contact is configured. The application remains research-only: market data and
-issuer identity must be reviewed, no data is certified, and no PAPER or real order is enabled.
+LynchGrowth runs a read-only daily PEG/research scan. The default scheduled path
+discovers current identities from MarketDataHub (MKD) and joins them to SEC's
+free `company_tickers.json` mapping. An instrument is auto-confirmed only when
+its active MKD Yahoo symbol and issuer name exactly match one unambiguous SEC
+mapping. Name or ticker mismatches, unsupported currencies/assets, stale
+identities and ambiguous mappings remain excluded with explicit reasons.
+Existing `LYNCHGROWTH_UNIVERSE` entries are optional operator-confirmed
+supplements, and are rechecked against the current MKD UUID, symbol, MIC, dates
+and currency every run. No manual daily universe editing is needed.
 
-## Configure the SEC contact for systemd
+Market observations remain `staged_unverified`; the report preserves source,
+revision, dates, currency, calendar and provenance warnings. This discovery path
+does not certify prices, infer unsupported identities, generate BUY signals,
+create a ledger, or authorize live trading. The existing PAPER orchestrator
+only consumes a future explicit strategy signal with a later fill and continues
+to default to disabled/dry-run settings.
 
-The current LynchGrowth service has no SEC_USER_AGENT or EnvironmentFile configured.
-Automatic SEC requests therefore fail closed with HTTP 503; no provider request is made.
+## SEC contact
 
-After choosing your own contact, create ~/.config/lynchgrowth/sec.env and set
-SEC_USER_AGENT to an application name plus your real contact email. The token
-REPLACE_WITH_REAL_EMAIL is intentionally invalid and must not be used as-is.
-Set file permissions to 0600 and keep it out of Git.
-
-Install deploy/systemd/lynchgrowth-research.service.d/10-sec-contact.conf under
-~/.config/systemd/user/lynchgrowth-research.service.d/, run
-systemctl --user daemon-reload, then restart lynchgrowth-research.service.
-Check only the file path with systemctl --user show lynchgrowth-research.service
--p EnvironmentFiles; never print environment values. The UI status endpoint
-/api/paper/status reports whether the SEC contact is usable.
-
-The drop-in reads the file optionally. Missing or malformed values keep the
-service in RESEARCH_ONLY and return HTTP 503 before SEC or MKD access.
+SEC requests require `SEC_USER_AGENT` with the authorized application contact.
+The systemd release template loads the protected optional
+`~/.config/lynchgrowth/sec.env`; keep that file mode 0600 and out of Git. The
+service fails closed before SEC access if the value is missing or malformed.
+Check only its configured path with `systemctl --user show ...
+-p EnvironmentFiles`; never print environment values. The UI status endpoint
+`/api/paper/status` reports whether a valid contact is configured.
 
 ## Run and interface
 
@@ -53,15 +56,19 @@ research and has no trading or ledger endpoint.
 
 ## Actualisation quotidienne de recherche
 
-`python3 -m daily_pipeline` lit un univers externe configuré à
-`~/.config/lynchgrowth/universe.json`, récupère la correspondance ticker/CIK depuis
-le référentiel public SEC puis Company Facts et les observations MKD en lecture
-seule. Chaque UUID MKD doit être fourni et confirmé explicitement avec
-`identity_confirmed: true`; aucun identifiant MKD n'est deviné. Seules les devises
-EUR/USD sont acceptées. Sans SEC_USER_AGENT valide, aucune requête n'est envoyée.
+`python3 -m daily_pipeline` lit en pagination le référentiel d’identités actif
+MKD puis le ticker-map gratuit SEC avec le contact approuvé. La jointure
+automatique exige symbole Yahoo exact, nom d’émetteur normalisé identique et CIK
+non ambigu; l’UUID/MIC/devise/dates proviennent de l’identité MKD courante. Une
+liste `~/.config/lynchgrowth/universe.json` configurée explicitement est seulement
+un supplément de mappings opérateur confirmés, et son identité est revalidée
+chaque cycle. Sans SEC_USER_AGENT valide, aucune requête n'est envoyée. Seuls
+les titres en EUR/USD sont admissibles au scan.
 
-Chaque entrée d'univers doit aussi préciser symbole, MIC, dates de validité,
-devise et l'UUID confirmé; les tickers ambiguës sont exclus. Les rapports horodatés et `latest.json` sont enregistrés dans
+Chaque rejet de l’univers découverte est conservé avec son motif (ticker SEC
+absent, nom divergent, ambiguïté, devise/type non pris en charge ou identité
+inactive). Les identités sans correspondance ne sont pas envoyées au collecteur
+fondamental. Les rapports horodatés et `latest.json` sont enregistrés dans
 `~/.local/state/lynchgrowth/daily-research`. Le rapport montre le PEG descriptif,
 le profil point-in-time, le classement de recherche et les rejets de la politique
 catégorielle (y compris les champs manquants). Le profil expose séparément le nombre
