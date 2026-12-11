@@ -36,6 +36,7 @@ class DailyReportRouteTests(unittest.TestCase):
             "ranking": [{"ticker": "SYNTH", "symbol": "SYNTH", "mic": "XNAS",
                          "currency": "USD", "score": 61.0, "cik": 123,
                          "metrics": {"peg": 0.8}, "paper_eligible": False,
+                         "category_rejection_reason": "CATEGORY_FACTS_MISSING",
                          "market": {"date": "2026-12-09", "close": 42.0}}],
             "excluded": [],
         }
@@ -51,6 +52,7 @@ class DailyReportRouteTests(unittest.TestCase):
         self.assertEqual(row["ticker"], "SYNTH")
         self.assertNotIn("cik", row)
         self.assertFalse(row["paper_eligible"])
+        self.assertEqual(row["category_rejection_reason"], "CATEGORY_FACTS_MISSING")
         self.assertEqual(result["report"]["paper_execution"]["status"], "NO_SIGNAL")
         self.assertNotIn("secret", result["report"]["paper_execution"])
 
@@ -78,7 +80,9 @@ class DailyReportRouteTests(unittest.TestCase):
         page = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
         for marker in ("/api/research/daily/status", "/api/research/daily/latest",
                        "Classement de recherche", "Instruments exclus", "RESEARCH_ONLY",
-                       "textContent=value", "Orchestration PAPER"):
+                       "textContent=value", "Orchestration PAPER",
+                       "category_rejection_reason", "Données disponibles",
+                       "Décision / motif"):
             self.assertIn(marker, page)
         self.assertNotIn("innerHTML", page)
 
