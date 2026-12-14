@@ -213,3 +213,36 @@ only. A split review, unchanged identifier and SEC acceptance before the
 price session are required. Receipt times are preserved separately. The
 result has no scanner ranking, confirmation or execution contract. Never use
 this file as a confirmed universe or as a daily report.
+
+### Review observations at a later receipt cutoff
+
+Use a private report directory on Linux. Keep the original scan, issuer proof
+archive and MKD capture outside Git. Verify their expected SHA-256 digests
+against the archive manifest before running the review.
+
+```sh
+python3 -m issuer_coverage --archive "$ARCHIVE" --archive-sha256 "$ARCHIVE_SHA" \
+  --report "$SCAN" --report-sha256 "$SCAN_SHA" --collect --output-dir "$REPORT_DIR"
+```
+
+The archive must cover every name mismatch in that exact scan. Collection reads
+MKD identities and staged observations sequentially. Run before the next US
+close, since the archive must still match the latest completed session. Reuse
+an existing capture offline by replacing `--collect` with
+`--capture "$CAPTURE" --capture-sha256 "$CAPTURE_SHA"`. The calendar dependency
+is required. A newer price day requires a fresh proof archive.
+
+The review checks the identity at both cutoffs, excludes existing scan entries,
+requires a complete recent session window and checks the SEC acceptance date
+and actual local receipt time separately. The resulting observations describe
+what can be computed by the review cutoff using the dated close. They do not
+establish availability on the price day, historical membership or eligibility.
+No previous scan is rewritten. No signals, ranking, orders or ledger writes
+are produced.
+
+The CLI atomically publishes a checksum and result in `issuer-coverage.json`
+and rejects stale or conflicting updates. Configure the application to read
+the same directory using `LYNCHGROWTH_REPORT_DIR`. The read-only route
+`/api/research/issuer-coverage/latest` shows dates, coverage, exclusions and
+display fields without embedded source documents. It reports an absent or
+damaged snapshot as unavailable or invalid.

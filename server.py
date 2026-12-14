@@ -168,6 +168,12 @@ class Handler(BaseHTTPRequestHandler):
                 ledger=os.getenv("LYNCH_PAPER_DSN"),
             )
             self.send_bytes(200, json.dumps(status).encode(), "application/json; charset=utf-8")
+        elif path == "/api/research/issuer-coverage/latest":
+            from issuer_coverage import read_snapshot
+            directory = os.getenv("LYNCHGROWTH_REPORT_DIR",
+                                  str(Path.home() / ".local/state/lynchgrowth/daily-research"))
+            self.send_bytes(200, json.dumps(read_snapshot(directory), allow_nan=False).encode(),
+                            "application/json; charset=utf-8")
         elif path == "/api/research/backtest/latest":
             from research_results import read_backtest
             directory = os.getenv("LYNCHGROWTH_REPORT_DIR",
