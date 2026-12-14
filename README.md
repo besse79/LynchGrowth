@@ -176,3 +176,13 @@ ledger. An index return is intentionally absent without an independently
 qualified, FX-consistent benchmark series. Turnover is gross notional over
 mean equity. Exposure is the mean invested fraction. Sharpe and Sortino use
 252 sessions and a zero hurdle. Undefined ratios are reported as null.
+
+The dashboard reads a separate study bundle from the existing report directory.
+Save the JSON object as `backtest.json` with its bare SHA-256 in
+`backtest.sha256`. Include the local whole-share study in `local` and the
+publication sensitivity windows in `1m_integer`, `1m_fractional`, etc. for
+1, 3, 6, 12 and optionally 24 months plus `full`. Each object is a result
+of `chronological.backtest`. The read-only endpoint
+`GET /api/research/backtest/latest` verifies the digest and consistency,
+then returns only selected aggregate values. An absent, inconsistent or
+unauthorized result cannot produce a performance display.
