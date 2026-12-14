@@ -206,7 +206,7 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
                     100 * profile["annual_dividend_per_share"] / float(quote["close"]))
             if profile.get("consecutive_positive_eps_years") is not None:
                 metrics["consecutive_eps_years"] = profile["consecutive_positive_eps_years"]
-            from category_inputs import annual_inputs
+            from category_inputs import annual_inputs, profitability
             extra = annual_inputs(profile, document, currency)
             metrics.update(extra)
             policy = rank_candidate({
@@ -237,7 +237,8 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
                 "sec_cache_file": Path(cache_file).name,
                 "currency": currency, "score": result["score"],
                 "score_basis": result.get("score_method"),
-                "metrics": {**extra, "peg": result.get("peg"), "eps_cagr": profile.get("eps_cagr"),
+                "profitability": profitability(profile, document, currency),
+                "metrics": {**extra, "pe": result.get("pe"), "peg": result.get("peg"), "eps_cagr": profile.get("eps_cagr"),
                             "revenue_cagr": profile.get("revenue_cagr"),
                             "consecutive_positive_eps_years": profile.get("consecutive_positive_eps_years"),
                             "annual_dividend_per_share": profile.get("annual_dividend_per_share"),

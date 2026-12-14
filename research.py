@@ -1,9 +1,9 @@
 """Transform supplied SEC Company Facts into an explicitly uncertified screen."""
 from datetime import date, datetime, time, timedelta, timezone
-from math import expm1, isfinite, log
+from math import isfinite
 import re
 
-from lynchgrowth import evaluate_history
+from lynchgrowth import evaluate_history, three_year_cagr
 from mkd_observations import observed_history
 
 _LYNCH_REVENUE_TAGS = (
@@ -139,8 +139,8 @@ def lynch_profile(companyfacts, currency, as_of):
         if values[0] <= 0 or values[-1] <= 0:
             return None
         try:
-            value = expm1((log(values[-1]) - log(values[0])) / 3)
-        except (OverflowError, ValueError):
+            value = three_year_cagr(values[0], values[-1])
+        except (ArithmeticError, ValueError):
             return None
         return value if isfinite(value) else None
 

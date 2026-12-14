@@ -32,8 +32,27 @@
 <div class="table-wrap" id="study-wrap" hidden><table>
 <thead><tr><th>Période</th><th>Quantités</th><th>Séances</th><th>Franchissements</th>
 <th>PEG ≤ 1 à J+1</th><th>Franchissements notés</th><th>Meilleure note</th>
-<th>Transactions</th><th>Frais EUR</th><th>Net</th><th>Repli maximal</th></tr></thead>
-<tbody id="study-rows"></tbody></table></div></section>
+<th>Transactions</th><th>Frais EUR</th><th>Brut</th><th>Net</th><th>SPY en EUR</th><th>Repli maximal</th></tr></thead>
+<tbody id="study-rows"></tbody></table></div>
+<div id="study-breakdown" hidden>
+<p id="annual-evidence" class="warning-copy"></p>
+<p class="subtle">SPY est un ETF de comparaison. Cours de clôture Yahoo et dividendes bruts à la date de détachement, sans réinvestissement. Conversion en euros au dernier taux BCE antérieur. Le brut de la stratégie conserve les quantités exécutées et exclut frais et glissement.</p>
+<details id="study-phases"><summary>Segments chronologiques et historique partiel sur 24 mois</summary>
+<p id="subset-note" class="warning-copy"></p>
+<div class="table-wrap"><table><thead><tr><th>Segment</th><th>Quantités</th><th>Début</th><th>Fin</th>
+<th>Séances</th><th>Franchissements</th><th>Notés</th><th>Transactions</th><th>Brut</th><th>Net</th><th>SPY en EUR</th></tr></thead>
+<tbody id="phase-rows"></tbody></table></div></details>
+<h3>Notes et motifs de refus</h3>
+<label for="study-selection">Fenêtre à examiner</label>
+<select id="study-selection"></select>
+<p class="warning-copy" id="study-activity"></p>
+<p class="subtle" id="study-risk"></p>
+<p id="score-distribution"></p>
+<div class="table-wrap"><table><thead><tr><th>Catégorie</th><th>Franchissements</th><th>Données manquantes</th>
+<th>Critères non remplis</th><th>Notes</th><th>Seuil atteint</th><th>Points moyens manquants pour atteindre 100</th></tr></thead>
+<tbody id="score-reasons"></tbody></table></div>
+<p class="subtle" id="score-blockers"></p>
+</div></section>
 <details class="manual"><summary>Analyse ponctuelle complémentaire</summary><p>Recherche uniquement. RESEARCH_ONLY · aucun ordre depuis ce formulaire</p><div class="manual-body"><p>Ce formulaire facultatif ne remplace pas le scanner quotidien. Le ticker/CIK et l’UUID MKD doivent désigner le même émetteur; LynchGrowth ne devine pas leur correspondance. Le prix manuel est réservé à la recherche et ne produit aucun ordre.</p><form id="form"><label>Ticker SEC<input id="ticker" pattern="[A-Za-z0-9][A-Za-z0-9.-]{0,14}" placeholder="Ex. AAPL"></label><label>CIK SEC<input id="cik" inputmode="numeric" pattern="[0-9]{1,10}" placeholder="Ex. 320193"></label><label>UUID instrument MKD<input id="mkd" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label><label>Prix manuel<input id="price" type="number" step="any" min="0.000001" required></label><label>Devise<select id="currency"><option>USD</option><option>EUR</option></select></label><label>Évaluation au<input id="asof" type="date" required></label><label style="grid-column:1/-1">Fichier SEC Company Facts JSON (si aucun ticker/CIK)<input id="facts" type="file" accept=".json,application/json" required></label><button>Calculer le profil descriptif</button></form><section id="lynch-profile" aria-live="polite"><h2>Profil de croissance</h2><p id="profile-summary">Aucun profil SEC chargé.</p><dl id="profile-evidence" class="profile-grid"></dl><p id="profile-disclaimer" class="warning-copy">Recherche descriptive uniquement; aucun signal ni ordre n’est généré.</p></section><p id="peg" aria-live="polite"></p><pre id="result" aria-live="polite">Aucune analyse ponctuelle exécutée.</pre></div></details>
 <p class="footer-note">LynchGrowth · données sources traçables · simulation non certifiée · aucun courtier connecté</p>
 </main>
@@ -65,7 +84,9 @@ const floor=item.metrics?.leverage_blocker?.minimum_ratio;
 const rules=policy.category==='stalwart'&&Number.isFinite(floor)
   ?'Dette sur fonds propres au minimum '+fmt(100*floor,1)+' % · plafond de 50 % dépassé'
   :(policy.failed_rules||[]).join(' · ');
-textCell(row,[score+disposition,points,rules].filter(Boolean).join(' · '),'reason');});}
+const ratios=item.profitability?.ratios||{};
+const extra=[['PER',item.metrics?.pe],['Dette / fonds propres',item.metrics?.debt_to_equity],['Marge nette',ratios.net_margin],['Marge opérationnelle',ratios.operating_margin],['ROE',ratios.roe],['Trésorerie d’exploitation / résultat',ratios.cash_conversion]].filter(([,v])=>Number.isFinite(v)).map(([k,v])=>k+' '+(k==='PER'?fmt(v):fmt(v*100)+' %'));
+textCell(row,[score+disposition,points,rules,...extra].filter(Boolean).join(' · '),'reason');});}
 function renderExclusions(report){const target=document.getElementById('excluded-rows');target.replaceChildren();const rows=report?.excluded||[];setBadge(document.getElementById('excluded-badge'),String(report?.excluded_count??rows.length),rows.length?'warn':'');if(!rows.length){const row=target.insertRow();textCell(row,'Aucune exclusion dans ce rapport.','empty');row.firstChild.colSpan=4;return;}for(const item of rows){const row=target.insertRow();textCell(row,item.ticker||item.symbol,'ticker');textCell(row,item.mic);textCell(row,item.currency);textCell(row,item.reason||item.status,'reason');}}
 function showReport(result){const badge=document.getElementById('report-badge');const report=result?.report;if(result?.status!=='AVAILABLE'||!report){setBadge(badge,result?.status==='INVALID'?'Rapport invalide':'Rapport absent','blocked');document.getElementById('report-warning').textContent=result?.reason||'Aucun rapport de scan quotidien n’est disponible.';renderRanking(null);renderExclusions(null);return;}setBadge(badge,report.status==='OK'?'Scan terminé':'Scan bloqué',report.status==='OK'?'good':'blocked');const paperRun=report.paper_execution;const paperSummary=paperRun?' · Orchestration PAPER du scanner initial · '+paperRun.status+' · signaux '+(paperRun.signals??0)+' · écritures '+(paperRun.ledger_writes??0):'';document.getElementById('report-warning').textContent=(report.persistent_warning||'Rapport de recherche; aucune qualification financière ou autorisation PAPER.')+paperSummary;document.getElementById('scan-time').textContent='Dernière exécution : '+report.as_of;document.getElementById('analyzed-count').textContent=fmt(report.instruments_analyzed,0);document.getElementById('ranked-count').textContent=fmt(report.ranked_count,0);document.getElementById('excluded-count').textContent=fmt(report.excluded_count,0)+' instruments exclus';renderRanking(report);renderExclusions(report);}
 function showDiagnostics(data){const state=document.getElementById('scan-state');const labels={BLOCKED:'Bloqué',DIAGNOSTICS_AVAILABLE:'Données disponibles',UNAVAILABLE:'Indisponible',INVALID:'Rapport invalide'};state.textContent=labels[data?.status]||'Indisponible';setBadge(document.getElementById('data-badge'),data?.status==='DIAGNOSTICS_AVAILABLE'?'Prérequis disponibles':'Prérequis bloquants',data?.status==='DIAGNOSTICS_AVAILABLE'?'good':'blocked');document.getElementById('next-run').textContent=data?.next_run||'Non confirmé';const blockers=data?.blockers||['Diagnostic quotidien indisponible'];const target=document.getElementById('daily-diagnostics');target.textContent='Univers confirmé : '+(data?.dated_universe_entries??0)+' · Contact SEC valide : '+(data?.sec_contact_configured?'oui':'non')+' · Ledger : '+(data?.ledger_status||'indisponible')+' · Échéance timer : '+(data?.next_run||'non confirmée');const list=document.createElement('ul');list.className='blockers';for(const blocker of blockers){const item=document.createElement('li');item.textContent=blocker;list.appendChild(item);}target.appendChild(list);if(data?.latest_daily_scan?.as_of){document.getElementById('scan-time').textContent='Dernière exécution : '+data.latest_daily_scan.as_of;document.getElementById('analyzed-count').textContent=fmt(data.latest_daily_scan.instruments_analyzed,0);document.getElementById('ranked-count').textContent=fmt(data.latest_daily_scan.ranked_count,0);document.getElementById('excluded-count').textContent=fmt(data.latest_daily_scan.excluded_count,0)+' instruments exclus';}}
@@ -153,22 +174,71 @@ async function loadCoverage(){
 }
 loadCoverage();
 document.getElementById('refresh').addEventListener('click',loadCoverage);
+const percent=v=>Number.isFinite(v)?fmt(v*100)+' %':'—';
+function renderEvidence(result){
+ const breakdown=document.getElementById('study-breakdown');
+ const target=document.getElementById('phase-rows'),choice=document.getElementById('study-selection');
+ const full=result.windows.find(w=>w.horizon==='full'&&!w.fractional);
+ if(!full?.crossing_scores)return;
+ const annual=result.annual_coverage,c=annual?.counts;
+ document.getElementById('annual-evidence').textContent=annual?
+  'Sur '+annual.issuers+' émetteurs au '+annual.end+', marge nette disponible pour '+c.net_margin+', marge opérationnelle pour '+c.operating_margin+', ROE pour '+c.roe+' et conversion du résultat en trésorerie pour '+c.cash_conversion+'. Les '+c.eps_profile+' profils à croissance et BPA positifs incluent '+c.debt_to_equity+' ratios de dette et '+c.stable_eps_years+' historiques de stabilité vérifiés. Dernière réception le '+new Date(annual.last_receipt).toLocaleDateString('fr-FR')+'.':'';
+ const subset=result.subset_24m||[],phases=result.phases||[];
+ document.getElementById('subset-note').textContent='Chaque segment repart de 500 EUR, sans position. Les compositions restent rétrospectives. '+
+  (subset.length?'Le calcul sur 24 mois porte uniquement sur '+subset[0].instruments+' titres disposant de séries raccordées. La sélection des historiques introduit un biais supplémentaire.':'Aucune série complète sur 24 mois.');
+ const titles={development:'Développement',calibration:'Calibrage',validation:'Validation',holdout:'Test final'};
+ const name=row=>row.phase?titles[row.phase]:row.horizon==='full'?'Période principale':row.horizon?row.horizon.replace('m',' mois'):'24 mois partiels';
+ const size=row=>row.fractional?'Fractions':'Entières';
+ target.replaceChildren();choice.replaceChildren();
+ for(const row of [...phases,...subset]){
+  const tr=target.insertRow();
+  for(const s of [name(row),size(row),row.first,row.last,row.sessions,row.counts.crossings,row.counts.scored_crossings,
+   row.trades,percent(row.gross_return),percent(row.net_return),percent(row.benchmark?.total_return)])textCell(tr,s);
+ }
+ const views=[...result.windows,...phases,...subset];
+ views.forEach((v,i)=>choice.add(new Option(name(v)+' · '+size(v),String(i))));
+ choice.value=String(views.indexOf(full));
+ const labels={peg:'PEG',growth:'Croissance du BPA',stability:'Stabilité du BPA',leverage:'Endettement',
+  dividend_yield:'Rendement du dividende',debt_to_equity:'Dette sur capitaux propres',stable_eps_years:'Historique de stabilité',
+  dividend_yield_pct:'Rendement du dividende',DEBT_EQUITY_OUTSIDE_0_0_5:'Dette hors limites',
+  STABLE_YEARS_BELOW_4:'Moins de quatre ans de stabilité',STABLE_YEARS_BELOW_5:'Moins de cinq ans de stabilité',
+  PEG_ABOVE_1:'PEG supérieur à 1',EPS_GROWTH_OUTSIDE_15_30_PCT:'Croissance du BPA hors limites',
+  NONPOSITIVE_REVENUE_GROWTH:'Croissance des ventes nulle ou négative',NONPOSITIVE_DIVIDEND_YIELD:'Dividende nul ou négatif'};
+ const list=o=>Object.entries(o||{}).map(([k,v])=>(labels[k]||k)+' '+fmt(v)).join(' · ')||'—';
+ choice.onchange=()=>{
+  const row=views[Number(choice.value)],audit=row.crossing_scores,body=document.getElementById('score-reasons');
+  body.replaceChildren();
+  document.getElementById('study-activity').textContent=row.first+' au '+row.last+' · '+row.trades+' transactions · frais '+fmt(row.fees_eur,4)+' EUR · glissement '+fmt(row.slippage_eur,4)+' EUR · rotation '+percent(row.turnover)+' · exposition '+percent(row.exposure)+' · durée moyenne en séances '+fmt(row.mean_holding_sessions);
+  document.getElementById('study-risk').textContent='Sharpe '+fmt(row.sharpe)+' · Sortino '+fmt(row.sortino)+' · facteur de profit '+fmt(row.profit_factor)+' · taux de réussite '+percent(row.win_rate)+' · repli maximal '+percent(row.max_drawdown)+' · écart net à SPY en points '+(row.benchmark?fmt(100*row.benchmark.excess_return):'—')+'. Le tiret indique un calcul indisponible.';
+  const dist=document.getElementById('score-distribution'),reasons=document.getElementById('score-blockers');
+  dist.textContent='Aucune observation exploitable.';reasons.textContent='';
+  if(!audit)return;
+  const b=audit.bands;
+  dist.textContent=row.counts.scored+' notes pour '+row.counts.peg+' PEG calculés. Sur '+row.counts.crossings+' franchissements, '+row.counts.confirmed_peg+' PEG restent au plus à 1 à la séance suivante. '+audit.scored+' notes au franchissement, médiane '+fmt(audit.median,3)+', maximum '+fmt(audit.maximum,3)+'. Répartition avant arrondi · [0,20[ '+b.lt20+' · [20,40[ '+b['20_40']+' · [40,60[ '+b['40_60']+' · [60,70[ '+b['60_70']+' · 70 ou plus '+b.qualified+'.';
+  for(const [category,g] of Object.entries(audit.categories)){
+   const tr=body.insertRow();
+   for(const v of [categoryLabels[category.toUpperCase()]||category,g.seen,g.missing,g.excluded,g.scored,g.qualified,list(g.mean_shortfall)])textCell(tr,v);
+  }
+  reasons.textContent='Données manquantes · '+list(audit.missing_metrics)+'. Critères non remplis · '+list(audit.failed_rules)+'. Plusieurs causes peuvent concerner un même franchissement. Les points manquants sont calculés uniquement sur les notes disponibles.';
+ };
+ choice.onchange();breakdown.hidden=false;
+}
 async function loadStudy(){
  const note=document.getElementById('study-note'),body=document.getElementById('study-rows'),wrap=document.getElementById('study-wrap');
- wrap.hidden=true; body.replaceChildren();
+ wrap.hidden=true; document.getElementById('study-breakdown').hidden=true;body.replaceChildren();
  try{
   const result=await fetch('/api/research/backtest/latest',{cache:'no-store'}).then(r=>r.json());
   if(result.status!=='EXPLORATORY'){note.textContent=result.status==='INVALID'?'Archive incohérente.':'Étude indisponible.';return;}
   const local=result.local;
   const availability=local.status==='NO_OBSERVATIONS'?'Aucune observation admissible avec les dates de réception locales. Aucun rendement validé.':'Résultats locaux non certifiés.';
-  note.textContent='Du '+local.first+' au '+local.last+' · '+availability+' Simulation sur 500 EUR selon les publications SEC et un univers rétrospectif. La composition historique reste à vérifier.'+(result.windows.some(r=>r.horizon==='24m')?'':' Historique inférieur à 24 mois.');
+  note.textContent='Du '+local.first+' au '+local.last+' · '+availability+' Simulation sur 500 EUR selon les publications SEC et un univers rétrospectif. La composition historique reste à vérifier.'+(result.windows.some(r=>r.horizon==='24m')?'':' Historique principal inférieur à 24 mois.');
   for(const row of result.windows){
    const tr=body.insertRow(),c=row.counts;
-   const percent=v=>Number.isFinite(v)?fmt(v*100)+' %':'—';
+
    const period=row.horizon==='full'?'Tout':row.horizon.replace('m',' mois');
-   for(const v of [period,row.fractional?'Fractions':'Entières',row.sessions,c.crossings,c.confirmed_peg,c.scored_crossings,fmt(row.max_crossing_score,3),row.trades,fmt(row.fees_eur),percent(row.net_return),percent(row.max_drawdown)])textCell(tr,v);
+   for(const v of [period,row.fractional?'Fractions':'Entières',row.sessions,c.crossings,c.confirmed_peg,c.scored_crossings,fmt(row.max_crossing_score,3),row.trades,fmt(row.fees_eur),percent(row.gross_return),percent(row.net_return),percent(row.benchmark?.total_return),percent(row.max_drawdown)])textCell(tr,v);
   }
-  wrap.hidden=false;
+  renderEvidence(result);wrap.hidden=false;
  }catch{note.textContent='Lecture du backtest impossible.';}
 }
 loadStudy();
