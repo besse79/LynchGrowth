@@ -150,3 +150,29 @@ Skip migration on six-decimal installations. The reverse script refuses fraction
 history or sub-cent balances. Retain the decimal schema and repair forward in
 that case. A valuation without its matching state file requires reconciliation
 before another close.
+
+## Chronological research
+
+Use `python3 -m chronological panel.jsonl --sha256 <expected-digest>` on a
+prevalidated common exchange calendar. Include one JSON object per session,
+even on sessions without valid assets. Each object carries an ISO date in
+`day`, timezone-aware `close_at` and `cutoff`, and `rows`. See
+`test_chronological.py` for the complete input contract. Each instrument must
+be unique by UUID and issuer. Supply actual SEC acceptance, publication and
+receipt evidence, exchange session closes, identity validity, as-of index
+membership, prices and category metrics. Supply reviewed, event-free intervals
+for holdings and dated ECB EUR-per-USD rates for dollar assets. The caller must
+verify calendar completeness and data provenance before supplying the panel.
+
+The default mode requires local receipts and verified membership at decision
+time. No available observations produce a null return. Use
+`--publication-sensitivity` only for an explicitly exploratory filing-date
+study on a retrospective universe. The isolated engine starts with EUR 500,
+uses whole shares by default and supports `--fractional`. It applies the
+same score policy, 10% stop, position sizing, fees and slippage as PAPER.
+It rejects missing marks, unreconciled corporate actions, identity changes
+on holdings and invalid currencies. It cannot certify history or write to the
+ledger. An index return is intentionally absent without an independently
+qualified, FX-consistent benchmark series. Turnover is gross notional over
+mean equity. Exposure is the mean invested fraction. Sharpe and Sortino use
+252 sessions and a zero hurdle. Undefined ratios are reported as null.
