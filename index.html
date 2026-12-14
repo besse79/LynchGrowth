@@ -65,6 +65,7 @@ function showPaper(data){
  setBadge(document.querySelector('#paper-status .tag'),enabled?'PAPER autorisé':data?.paper_enabled===false?'Recherche seule':'État indisponible',enabled?'good':'blocked');
  const status=document.getElementById('forward-status');
  status.textContent=enabled ? ('Valorisation du '+(data.last_valuation?.date??'—')+' · '+(data.equity_eur??'—')+' EUR · '+(close?.pending??'—')+' en attente · '+(close?.fills??'—')+' exécutions à la dernière clôture. '+(close?.rule?'Règle PEG active.':'Règle PEG configurée pour la prochaine clôture.')) : 'Simulation non active ou statut indisponible.';
+ if(enabled&&!close?.at)status.textContent='Clôture à rapprocher du registre. Opérations en attente indisponibles.';
  let holdings=document.getElementById('paper-holdings')
  if(!holdings){holdings=document.createElement('ul');holdings.id='paper-holdings';status.after(holdings)}
  holdings.replaceChildren()

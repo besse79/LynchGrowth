@@ -123,7 +123,7 @@ class Handler(BaseHTTPRequestHandler):
             )
             if ledger.get("status") != "AVAILABLE":
                 reasons.append(ledger.get("reason", "PAPER PostgreSQL account is not available"))
-            from forward_close import RULE
+            from forward_close import RULE, verify_snapshot
             enabled = (not reasons and os.getenv("LYNCH_ENTRY_RULE") == RULE
                        and os.getenv("LYNCH_PAPER_AUTOMATION_ENABLED") == "true"
                        and os.getenv("LYNCH_PAPER_DRY_RUN") == "false")
@@ -132,10 +132,11 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     with open(os.path.join(os.environ["LYNCHGROWTH_REPORT_DIR"], "forward.json")) as f:
                         state = json.load(f)
+                    verify_snapshot(state, ledger)
                     close = {"at": state["at"], "pending": len(state["pending"]),
                              "fills": len(state["fills"]), "rule": state.get("rule")}
-                except (KeyError, OSError, TypeError, ValueError):
-                    reasons.append("Clôture PAPER indisponible")
+                except (KeyError, OSError, TypeError, ValueError, ArithmeticError, AttributeError):
+                    reasons.append("Clôture PAPER indisponible ou incohérente avec le registre")
             else:
                 reasons.append("Simulation automatique non autorisée ou indisponible")
             status = {

@@ -148,8 +148,16 @@ integer installations only. Back up the ledger and configuration, test a restore
 on a private PostgreSQL socket and validate balances before changing releases.
 Skip migration on six-decimal installations. The reverse script refuses fractional
 history or sub-cent balances. Retain the decimal schema and repair forward in
-that case. A valuation without its matching state file requires reconciliation
-before another close.
+that case. Before deploying the recovery-enabled close, apply the additive
+`migrations/close_state.sql` in a transaction on the LynchGrowth ledger.
+The first close validates the previous state against the independent valuation
+and positions. Each new close commits the complete state and its SHA-256 with
+the ledger writes. A later invocation restores a missing or corrupted cache
+only from a reconciled, committed state. A same-day retry never executes another
+cycle. Conflicting valuation or legacy state requires manual reconciliation.
+Roll back code with the additive table retained. Never drop populated history.
+After any further close on an older release, reconcile the latest state before
+returning to this version.
 
 ## Chronological research
 

@@ -1,4 +1,5 @@
 """Forward-only companion for the validated daily scan. No broker or schema setup."""
+import hashlib
 import json
 import os
 from datetime import date, datetime, timedelta, timezone
@@ -196,9 +197,98 @@ def exit_rule(row, pos):
         return 'THESIS_INVALIDATION'
 
 
+def _publish(target, payload):
+    """The file is a cache. PostgreSQL already committed this exact payload."""
+    with NamedTemporaryFile('wb', dir=target.parent, delete=False) as out:
+        temporary = Path(out.name)
+        try:
+            out.write(payload)
+            out.flush()
+            os.fsync(out.fileno())
+            os.replace(temporary, target)
+            fd = os.open(target.parent, os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def verify_snapshot(state, status):
+    """Refuse to display or execute a cache which contradicts the ledger."""
+    last = status["last_valuation"]
+    if not last:
+        raise ValueError("missing valuation")
+    valuation = state['valuation']
+    if (instant(state['at']).date().isoformat() != last['date']
+            or valuation['valuation_date'] != last['date']
+            or Decimal(valuation['cash_eur']) != Decimal(last['cash_eur'])
+            or Decimal(valuation['equity_eur']) != Decimal(last['equity_eur'])
+            or Decimal(last['cash_eur']) != Decimal(status['cash_eur'])
+            or {m['instrument_id']: Decimal(m['quantity']) for m in valuation['marks']}
+            != {p['instrument_id']: Decimal(p['quantity']) for p in status['positions']}):
+        raise ValueError('state and portfolio disagree')
+    if len(valuation["marks"]) != len(status["positions"]):
+        raise ValueError("duplicate or missing mark")
+
+
+def _reconcile(db, target, status):
+    persisted = db.execute(
+        """SELECT valuation_date,state_text,state_sha256 FROM lg_paper_close
+           WHERE account_id=%s ORDER BY valuation_date DESC LIMIT 1""",
+        (ACCOUNT_ID,)).fetchone()
+    last = status['last_valuation']
+    cached = target.read_bytes() if target.exists() else None
+    if persisted:
+        day, text, digest = persisted
+        payload = text.encode('utf-8')
+        if (not last or day.isoformat() != last['date']
+                or hashlib.sha256(payload).hexdigest() != digest):
+            raise ValueError('inconsistent committed close')
+    elif not last and cached is None:
+        if status['positions'] or status['trade_count']:
+            raise ValueError('missing close history for existing exposure')
+        return {}
+    elif not last or cached is None:
+        raise ValueError('missing pre-migration close or valuation')
+    else:
+        # Legacy deployments have a file and an independently stored valuation.
+        # Never backfill trades or invent missing state.
+        payload = cached
+    state = json.loads(payload)
+    verify_snapshot(state, status)
+    if persisted and cached != payload:
+        _publish(target, payload)
+    return state
+
+
 def close(db, directory, now, approved=False):
     if db.info.dbname != 'lynchgrowth_paper':
         raise ValueError('unexpected ledger')
+    if not db.autocommit or now.utcoffset() is None:
+        raise ValueError('standalone session and timezone required')
+    if not db.execute("SELECT pg_try_advisory_lock(30142026)").fetchone()[0]:
+        raise RuntimeError("concurrent daily close")
+    try:
+        return _close_locked(db, directory, now, approved)
+    finally:
+        db.execute("SELECT pg_advisory_unlock(30142026)")
+
+
+def _close_locked(db, directory, now, approved):
+    ledger = PostgresPaperLedger(db)
+    status = ledger.read_status(ACCOUNT_ID)
+    if status['status'] != 'AVAILABLE' or Decimal(status['initial_cash_eur']) != 500:
+        raise ValueError('existing isolated account required')
+    target = directory / 'forward.json'
+    state = _reconcile(db, target, status)
+    if state:
+        previous = instant(state['at'])
+        if previous > now:
+            raise ValueError('future close state')
+        if previous.date() == now.date():
+            return 'already closed'
     report = json.loads((directory/'latest.json').read_text())
     cutoff = instant(report['as_of'])
     if (report['source_policy'] != 'SEC_COMPANYFACTS_PLUS_READ_ONLY_MKD'
@@ -208,26 +298,13 @@ def close(db, directory, now, approved=False):
     rows = {r['instrument_id']: r for r in report['ranking']}
     if len(rows) != len(report['ranking']):
         raise ValueError('ambiguous scanner rows')
-    target = directory/'forward.json'
-    state = json.loads(target.read_text()) if target.exists() else {}
-    if state and instant(state['at']).date() >= now.date():
-        return 'already closed'
-    if not db.autocommit:
-        raise ValueError("standalone session required")
-    ledger = PostgresPaperLedger(db)
-    status = ledger.read_status(ACCOUNT_ID)
-    if status['status'] != 'AVAILABLE' or Decimal(status['initial_cash_eur']) != 500:
-        raise ValueError('existing isolated account required')
-    if status['last_valuation'] and status['last_valuation']['date'] >= now.date().isoformat():
-        raise ValueError('valuation exists without matching state, reconcile before retry')
     with db.transaction():
-        db.execute('SELECT pg_advisory_xact_lock(30142026)')
         result = execute(ledger, state, rows, status, now, approved)
-        with NamedTemporaryFile('w', dir=directory, delete=False) as out:
-            json.dump(result, out, allow_nan=False)
-            out.flush()
-            os.fsync(out.fileno())
-    os.replace(out.name, target)
+        payload = json.dumps(result, allow_nan=False).encode('utf-8')
+        db.execute("""INSERT INTO lg_paper_close
+             (account_id,valuation_date,state_text,state_sha256) VALUES (%s,%s,%s,%s)""",
+             (ACCOUNT_ID, now.date(), payload.decode('utf-8'), hashlib.sha256(payload).hexdigest()))
+    _publish(target, payload)
     return result['valuation']
 
 
@@ -236,6 +313,4 @@ if __name__ == '__main__':
                 and os.getenv('LYNCH_PAPER_AUTOMATION_ENABLED') == 'true'
                 and os.getenv('LYNCH_PAPER_DRY_RUN') == 'false')
     with psycopg.connect(os.environ['LYNCH_PAPER_DSN'], autocommit=True) as db:
-        if not db.execute("SELECT pg_try_advisory_lock(30142026)").fetchone()[0]:
-            raise RuntimeError("concurrent daily close")
         close(db, Path(os.environ['LYNCHGROWTH_REPORT_DIR']), datetime.now(timezone.utc), approved)
