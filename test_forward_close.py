@@ -35,3 +35,17 @@ class CloseTests(unittest.TestCase):
             self.assertFalse(ready(row))
         asof = datetime.fromisoformat(report['as_of'])
         self.assertEqual(observed_rate(asof.date(), asof)['fx_source'], 'ECB')
+
+    def test_dashboard_rejects_stale_or_duplicate_valuation_marks(self):
+        from forward_close import verify_snapshot
+        value = dict(cash_eur="400.00", equity_eur="501.00", valuation_date="2026-12-11",
+                     marks=[dict(instrument_id="x", quantity="1.100000")])
+        status = dict(last_valuation=dict(date="2026-12-11", cash_eur="400", equity_eur="501"),
+                      cash_eur="400", positions=[dict(instrument_id="x", quantity="1.1")])
+        state = dict(at="2026-12-11T22:00:00Z", valuation=value)
+        verify_snapshot(state, status)
+        with self.assertRaises(ValueError):
+            verify_snapshot(dict(state, at="2026-12-12T22:00:00Z"), status)
+        value["marks"] *= 2
+        with self.assertRaises(ValueError):
+            verify_snapshot(state, status)
