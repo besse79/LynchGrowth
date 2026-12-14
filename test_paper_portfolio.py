@@ -66,6 +66,12 @@ class PaperPortfolioUnitTests(unittest.TestCase):
                                             eur_per_unit=1, stop_price=18,
                                             open_positions=5), 0)
 
+    def test_integer_size_covers_round_trip_cost(self):
+        # Five shares lose EUR 10 at the reference stop before costs.
+        quantity = size_long_position(cash_eur=500, equity_eur=500, price=15,
+                                      eur_per_unit=1, stop_price="13.02")
+        self.assertEqual(quantity, 4)
+
     def test_cycle_fills_only_on_first_later_bar_and_exits_next_bar(self):
         result = simulate_long_cycle(
             signal_at="2026-12-01T21:00:00Z",
@@ -203,6 +209,10 @@ class LynchPostgresPaperPortfolioTests(unittest.TestCase):
             stop_price=None, evidence=evidence("2026-12-04", market_price=8),
             exit_reason=cycle["exit_reason"],
         )
+        with self.assertRaisesRegex(ValueError, "currency or time"):
+            wrong = dict(evidence("2026-12-04", "USD", 8), fx_source="ECB",
+                         fx_date="2026-12-04", fx_observed_at="2026-12-04T20:00:00Z")
+            ledger.apply_fill(**dict(sell_args, evidence=wrong, currency="USD"))
         part = dict(sell_args, quantity=Decimal("0.123456"), idempotency_key=account+":PART")
         self.assertEqual(ledger.apply_fill(**part)["status"], "RECORDED")
         self.assertEqual(ledger.apply_fill(**part)["status"], "DUPLICATE")

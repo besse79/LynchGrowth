@@ -74,6 +74,14 @@ class DailyPipelineTests(unittest.TestCase):
         self.calls.append(("sec", cik))
         return synthetic_facts(), Path("/fixture/test-only.json")
 
+    def test_changed_cik_blocks_before_reading_market(self):
+        report = run_daily_scan(
+            [dict(self.universe[0], sec_cik=777)], as_of=self.as_of,
+            sec_user_agent="QA Research qa@example.com", cache_dir="/tmp/unused",
+            resolver=self.resolve, sec_fetcher=self.sec,
+            market_reader=lambda *a, **k: self.fail("unexpected market call"))
+        self.assertEqual(report["excluded"][0]["reason"], "SEC_CIK_CHANGED_AFTER_UNIVERSE_DISCOVERY")
+
     def test_scans_and_ranks_sec_mkd_but_keeps_research_only(self):
         result = run_daily_scan(
             self.universe, as_of=self.as_of, sec_user_agent="QA Research qa@example.com",

@@ -63,7 +63,7 @@ def _validate_signal(signal, ranked_row):
             or category not in _VALID_CATEGORIES
             or isinstance(strategy.get("score"), bool)
             or not isinstance(strategy.get("score"), (int, float))
-            or strategy["score"] < 70):
+            or not 70 <= strategy["score"] <= 100):
         raise ValueError("category policy does not confirm a simulation candidate")
     if evidence.get("instrument_id") != signal.get("instrument_id"):
         raise ValueError("signal and market instrument identity mismatch")

@@ -89,6 +89,8 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
             cik = mapping.get("cik")
             if mapping.get("ticker") != ticker or type(cik) is not int or cik < 1:
                 raise ValueError("SEC_TICKER_MAPPING_INVALID")
+            if "sec_cik" in item and item["sec_cik"] != cik:
+                raise ValueError("SEC_CIK_CHANGED_AFTER_UNIVERSE_DISCOVERY")
             if (item.get("identity_confirmation_source") ==
                     "EXACT_SEC_TICKER_AND_ISSUER_NAME"):
                 expected_issuer = item.get("sec_issuer_name")
@@ -184,6 +186,13 @@ def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
             if profile.get("status") != "AVAILABLE" or not isinstance(profile.get("latest"), dict):
                 profile_reason = profile.get("reason") or "UNRESOLVED"
                 raise ValueError("LYNCH_PROFILE_UNRESOLVED:" + str(profile_reason))
+            if result.get("peg") is not None:
+                eps_periods = [(r["period_end"], r["accession"], r["eps"])
+                               for r in result["annual_eps"][-4:]]
+                profile_periods = [(r["period_end"], r["accession"], r["eps"])
+                                   for r in profile["periods"]]
+                if len(eps_periods) != 4 or eps_periods != profile_periods:
+                    raise ValueError("PEG_PROFILE_FILING_MISMATCH")
             category = profile.get("category")
             mapped_category = category.lower() if isinstance(category, str) else None
             metrics = {"peg": result.get("peg"), "market_price": quote.get("close")}
