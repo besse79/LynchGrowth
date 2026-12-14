@@ -186,3 +186,22 @@ of `chronological.backtest`. The read-only endpoint
 `GET /api/research/backtest/latest` verifies the digest and consistency,
 then returns only selected aggregate values. An absent, inconsistent or
 unauthorized result cannot produce a performance display.
+
+## Issuer alias review
+
+Run `python3 -m issuer_proof evidence.json --sha256 <expected-digest>` offline.
+The evidence object contains an identity cutoff in `as_of` and an array of
+`rows`. See `test_issuer_proof.py` for the normalized input contract.
+The upstream archive reader must validate the original SEC submission,
+Nasdaq Trader directory and third-party constituent file hashes, then retain
+their hashes and receipt times in the input. The reviewer checks identity
+validity at each receipt, unambiguous ticker and CIK, common stock listing,
+MIC, legal designators, and descriptive name. Multiple issuer listings,
+class ambiguity and changed names remain excluded. A third-party constituent
+row corroborates an alias but cannot establish historical index membership.
+
+The optional quote and annual SEC profile measure retrospective sensitivity
+only. A split review, unchanged identifier and SEC acceptance before the
+price session are required. Receipt times are preserved separately. The
+result has no scanner ranking, confirmation or execution contract. Never use
+this file as a confirmed universe or as a daily report.
