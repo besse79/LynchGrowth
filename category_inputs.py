@@ -48,6 +48,30 @@ def annual_inputs(profile, companyfacts, currency):
         amounts = [value(t) for t in tags]
         if None not in amounts:
             options.append((sum(amounts), tags))
+    # Validate that the selected total cannot be below a disclosed component.
+    # No assumption of zero for unreported short-term debt.
+    long_total = value("LongTermDebt")
+    current = value("LongTermDebtCurrent")
+    noncurrent = value("LongTermDebtNoncurrent")
+    short = value("ShortTermBorrowings")
+    if current is not None and noncurrent is not None:
+        if long_total is not None and current + noncurrent != long_total:
+            return facts
+        if short is not None:
+            options.append((short + current + noncurrent,
+                            ("ShortTermBorrowings", "LongTermDebtCurrent", "LongTermDebtNoncurrent")))
+    known = [(value(tag), tag) for tag in
+             ("LongTermDebt", "LongTermDebtCurrent", "LongTermDebtNoncurrent",
+              "ShortTermBorrowings", "DebtCurrent")]
+    floor, tag = max(((v, tag) for v, tag in known if v is not None), default=(0, None))
+    if options and min(v for v, _ in options) < floor:
+        return facts
+    if not options and floor > equity * 0.5:
+        facts["leverage_blocker"] = {
+            "reason": "DISCLOSED_DEBT_COMPONENT_EXCEEDS_HALF_EQUITY",
+            "minimum_ratio": floor / equity, "tag": tag, "amount": floor, "equity": equity,
+            "currency": currency, "filed": latest["filed"],
+            "accession": latest["accession"], "end": latest["period_end"]}
     if options and len({v for v, _ in options}) == 1:
         debt, tags = options[0]
         facts.update(debt_to_equity=debt / equity, debt_evidence={

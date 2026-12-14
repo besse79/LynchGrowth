@@ -14,3 +14,19 @@ class CategoryTests(TestCase):
         self.assertEqual(self.inputs([1,2,1,2,3]),{'stable_eps_years':2})
         self.assertEqual(self.inputs([1,2,3,4,5]),{'stable_eps_years':4})
         self.assertEqual(self.inputs([1,2,3,4,5],True),{})
+
+    def test_debt_components_same_filing_and_lower_bound(self):
+        latest = dict(accession="file", filed="2026-03-01", period_end="2025-12-31")
+        profile = dict(latest=latest, annual_history=[latest], provenance_complete=True)
+        def values(**amounts):
+            tags = {tag: {"units": {"USD": [
+                dict(val=value, accn="file", end="2025-12-31", filed="2026-03-01", form="10-K")]}}
+                    for tag, value in amounts.items()}
+            return annual_inputs(profile, {"facts": {"us-gaap": tags}}, "USD")
+        known = dict(StockholdersEquity=100, LongTermDebtCurrent=5, LongTermDebtNoncurrent=60)
+        partial = values(**known)
+        self.assertNotIn("debt_to_equity", partial)
+        self.assertEqual(partial["leverage_blocker"]["minimum_ratio"], .60)
+        self.assertEqual(values(**known, ShortTermBorrowings=10)["debt_to_equity"], .75)
+        self.assertNotIn("debt_to_equity", values(**known, ShortTermBorrowings=10, LongTermDebt=50))
+        self.assertNotIn("debt_to_equity", values(**known, DebtLongtermAndShorttermCombinedAmount=50))

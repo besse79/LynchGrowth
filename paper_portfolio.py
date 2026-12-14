@@ -82,6 +82,8 @@ def qualify_evidence(evidence, *, signal_at, execution_at):
     if _decimal(evidence["market_price"], "market_price") <= 0:
         raise ValueError("market price must be positive")
     if currency == "USD":
+        if "eur_per_unit" not in evidence:
+            raise ValueError("missing USD conversion rate")
         if evidence.get("fx_source") != "ECB" or not evidence.get("fx_date") or not evidence.get("fx_observed_at"):
             raise ValueError("USD PAPER requires a dated ECB FX observation")
         fx_day = date.fromisoformat(evidence["fx_date"])
@@ -111,14 +113,13 @@ def size_long_position(*, cash_eur, equity_eur, price, eur_per_unit,
         raise ValueError("invalid cost or risk parameter")
     fill = px * (1 + slip)
     cost_per_share = fill * fx * (1 + fee)
-    risk_per_share = (fill - stop) * fx
+    net_stop = stop * fx * (1 - slip) * (1 - fee)
+    risk_per_share = cost_per_share - net_stop
+    if fee >= 1 or risk_per_share <= 0:
+        raise ValueError("invalid round-trip cost")
     if fractional:
-        net_stop = stop * fx * (1 - slip) * (1 - fee)
-        risk_cost = cost_per_share - net_stop
-        if fee >= 1 or risk_cost <= 0:
-            raise ValueError("invalid round-trip cost")
         limit = min(cash / cost_per_share, equity * exposure / cost_per_share,
-                    equity * risk / risk_cost)
+                    equity * risk / risk_per_share)
         qty = limit.quantize(Decimal("0.000001"), rounding=ROUND_FLOOR)
         return qty if money(qty * fill * fx * fee) > 0 or fee == 0 else 0
     by_risk = int((equity * risk / risk_per_share).to_integral_value(rounding=ROUND_FLOOR))
@@ -237,10 +238,12 @@ class PostgresPaperLedger:
         unit, fx = qualify_evidence(evidence, signal_at=signal_at, execution_at=executed_at)
         if currency != unit:
             raise ValueError("fill and evidence currency mismatch")
+        if str(evidence.get("instrument_id", instrument_id)) != str(instrument_id):
+            raise ValueError("fill and evidence instrument mismatch")
         if px != _decimal(evidence["market_price"], "market_price"):
             raise ValueError("fill reference price does not match MKD evidence")
         if side == "BUY":
-            if stop_price is None or _decimal(stop_price, "stop_price") >= px:
+            if stop_price is None or not 0 < _decimal(stop_price, "stop_price") < px:
                 raise ValueError("BUY requires a stop below its reference price")
             if not isinstance(strategy_evidence, dict):
                 raise ValueError("BUY requires a Lynch category simulation signal")
@@ -249,7 +252,7 @@ class PostgresPaperLedger:
                     or strategy_evidence.get("simulation_candidate") is not True
                     or strategy_evidence.get("category") not in
                        ("slow_grower","stalwart","fast_grower","cyclical","turnaround","asset_play")
-                    or score < 70):
+                    or not 70 <= score <= 100):
                 raise ValueError("BUY requires a category-rules score of at least 70")
         elif exit_reason not in ("STOP", "THESIS_INVALIDATION", "VALUATION_RISK"):
             raise ValueError("SELL requires a documented strategy exit reason")
@@ -270,7 +273,7 @@ class PostgresPaperLedger:
                 if not account:
                     raise ValueError("paper account does not exist")
                 cash = Decimal(account[0])
-                cur.execute("SELECT quantity FROM lg_paper_position WHERE account_id=%s AND instrument_id=%s FOR UPDATE",
+                cur.execute("SELECT quantity,currency,opened_at FROM lg_paper_position WHERE account_id=%s AND instrument_id=%s FOR UPDATE",
                             (account_id, instrument_id))
                 position = cur.fetchone()
                 if side == "BUY":
@@ -298,6 +301,8 @@ class PostgresPaperLedger:
                 else:
                     if not position or position[0] < quantity:
                         raise ValueError("SELL exceeds existing long position")
+                    if position[1] != currency or position[2] >= _instant(executed_at, "executed_at"):
+                        raise ValueError("SELL currency or time conflicts with held position")
                     new_cash = cash + notional_eur - fee_eur
                     if quantity == position[0]:
                         cur.execute("DELETE FROM lg_paper_position WHERE account_id=%s AND instrument_id=%s",
@@ -372,7 +377,13 @@ class PostgresPaperLedger:
                     fx = _decimal(mark.get("eur_per_unit",1),"eur_per_unit")
                     if fx <= 0 or (currency == "EUR" and fx != 1):
                         raise ValueError("invalid mark FX")
+                    if (str(evidence.get("instrument_id", instrument)) != instrument
+                            or evidence.get("currency") != currency
+                            or _decimal(evidence.get("eur_per_unit", 1), "mark evidence FX") != fx):
+                        raise ValueError("mark identity, currency or FX conflicts with evidence")
                     if currency == "USD":
+                        if "eur_per_unit" not in evidence or "eur_per_unit" not in mark:
+                            raise ValueError("missing USD mark conversion rate")
                         if evidence.get("fx_source") != "ECB" or not evidence.get("fx_date") or not evidence.get("fx_observed_at"):
                             raise ValueError("USD mark requires dated ECB FX provenance")
                         fx_day=date.fromisoformat(evidence["fx_date"])

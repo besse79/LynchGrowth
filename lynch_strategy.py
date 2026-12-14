@@ -35,7 +35,7 @@ def rank_candidate(candidate):
     if not isinstance(candidate, dict):
         raise ValueError("candidate must be an object")
     category = candidate.get("category")
-    if category not in CATEGORIES:
+    if not isinstance(category, str) or category not in CATEGORIES:
         return {"status": "EXCLUDED", "reason": "CATEGORY_UNPROVEN",
                 "paper_eligible": False, "score": None}
     metrics = candidate.get("metrics")
@@ -72,7 +72,10 @@ def rank_candidate(candidate):
     except (KeyError, TypeError, ValueError):
         return {"status": "EXCLUDED", "reason": "INVALID_PIT_DATES",
                 "category": category, "paper_eligible": False, "score": None}
-    if filed >= as_of:
+    if market_day > as_of:
+        return {"status": "EXCLUDED", "reason": "MARKET_SESSION_IN_FUTURE",
+                "category": category, "paper_eligible": False, "score": None}
+    if filed >= market_day:
         return {"status": "EXCLUDED", "reason": "FUNDAMENTALS_NOT_KNOWN_BEFORE_SESSION",
                 "category": category, "paper_eligible": False, "score": None}
     sessions = evidence["expected_sessions_after_market"]
@@ -91,52 +94,92 @@ def rank_candidate(candidate):
         return {"status": "EXCLUDED", "reason": "MARKET_DATA_STALE_BY_CALENDAR",
                 "category": category, "paper_eligible": False, "score": None}
 
-    score = None
-    reason = "CATEGORY_RULE_NOT_MET"
-    if category == "slow_grower":
-        growth, dividend, peg = (_number(metrics,k) for k in ("eps_growth_pct","dividend_yield_pct","peg"))
-        if 0 < growth <= 5 and dividend > 0 and peg > 0:
-            score = 60 * max(0, 1 - peg / 2) + 40 * min(dividend, 10) / 10
-    elif category == "stalwart":
-        growth, debt, years, peg = (_number(metrics,k) for k in
-            ("eps_growth_pct","debt_to_equity","stable_eps_years","peg"))
-        if 5 < growth <= 15 and debt <= 0.5 and years >= 5 and peg > 0:
-            score = 60 * max(0, 1 - peg / 2) + 20 * (1 - debt / 0.5) + 20 * min(years, 10) / 10
-    elif category == "fast_grower":
-        growth, revenue, years, peg = (_number(metrics,k) for k in
-            ("eps_growth_pct","revenue_growth_pct","stable_eps_years","peg"))
-        if 15 < growth <= 30 and revenue > 0 and years >= 4 and 0 < peg <= 1:
-            score = 60 * (1 - peg) + 20 * min(growth, 30) / 30 + 20 * min(years, 8) / 8
-    elif category == "cyclical":
-        cycle, eps, debt = (_number(metrics,k) for k in
-            ("full_cycle_years","normalized_eps","debt_to_equity"))
-        if cycle >= 8 and eps > 0 and debt <= 0.5:
-            price, = (_number(metrics,k) for k in ("market_price",))
-            normalized_pe = price / eps
-            score = max(0, min(100, 100 * (1 - normalized_pe / 15)))
-    elif category == "turnaround":
-        losses, quarters, leverage, fcf = (_number(metrics,k) for k in
-            ("prior_loss_years","positive_eps_quarters","net_debt_to_ebitda","free_cash_flow"))
-        if losses >= 1 and quarters >= 4 and leverage <= 2 and fcf > 0:
-            score = max(0, min(100, 60 + 10 * min(losses, 3) + 5 * min(quarters-4, 4)))
-    elif category == "asset_play":
-        nav = _number(metrics, "net_tangible_assets_per_share", minimum=0)
-        price = _number(metrics, "market_price", minimum=0)
-        debt = _number(metrics, "net_debt")
-        shares = _number(metrics, "shares", minimum=0)
-        if shares > 0 and nav > 0 and price > 0 and price <= nav * 0.67 and debt <= 0:
-            score = max(0, min(100, 100 * (1 - price / nav)))
+    result = score_category(category, metrics)
+    ranked = result["score"] is not None
+    return {**result, "category": category, "evidence": evidence,
+            "status": "RESEARCH_RANKED" if ranked else "EXCLUDED",
+            "reason": "RESEARCH_ONLY_UNVERIFIED_DATA" if ranked else "CATEGORY_RULE_NOT_MET"}
 
-    if score is None:
-        return {"status": "EXCLUDED", "reason": reason, "category": category,
-                "paper_eligible": False, "score": None, "evidence": evidence}
-    final_score = round(max(0, min(100, score)), 4)
-    return {"status": "RESEARCH_RANKED", "category": category,
-            "score": final_score,
-            "simulation_candidate": final_score >= 70,
-            "paper_eligible": False,
-            "reason": "RESEARCH_ONLY_UNVERIFIED_DATA",
-            "evidence": evidence}
+
+CATEGORY_THRESHOLD = 70
+
+
+def score_category(category, metrics):
+    """Explain the category formula independently of market authorization.
+
+    Growth and yield are percentage points. Debt/equity and PEG are ratios.
+    Unknown facts never produce a partial score or an imputed zero.
+    """
+    result = dict(threshold=CATEGORY_THRESHOLD, score=None, components={},
+                  simulation_candidate=False, paper_eligible=False)
+    if category not in _REQUIRED:
+        return dict(result, failed_rules=["CATEGORY_UNPROVEN"])
+    missing = [k for k in _REQUIRED[category] if _number(metrics, k) is None]
+    if missing:
+        return dict(result, missing_metrics=missing)
+    m = {k: _number(metrics, k) for k in _REQUIRED[category]}
+    failed = []
+    def require(condition, reason):
+        if not condition:
+            failed.append(reason)
+
+    for name, value in m.items():
+        if name.endswith(("_years", "_quarters")):
+            require(value >= 0 and value.is_integer(), "INVALID_" + name.upper())
+    if "debt_to_equity" in m:
+        require(0 <= m["debt_to_equity"] <= 0.5, "DEBT_EQUITY_OUTSIDE_0_0_5")
+    if "market_price" in m:
+        require(m["market_price"] > 0, "NONPOSITIVE_PRICE")
+    if "peg" in m:
+        peg, growth = m["peg"], m["eps_growth_pct"]
+        require(peg > 0, "NONPOSITIVE_PEG")
+    if category == "slow_grower":
+        require(0 < growth <= 5, "EPS_GROWTH_OUTSIDE_0_5_PCT")
+        require(m["dividend_yield_pct"] > 0, "NONPOSITIVE_DIVIDEND_YIELD")
+        require(m["consecutive_eps_years"] > 0, "NO_POSITIVE_EPS_YEAR")
+        parts = dict(peg=60 * max(0, 1 - peg / 2),
+                     dividend_yield=40 * min(m["dividend_yield_pct"], 10) / 10)
+    elif category == "stalwart":
+        require(5 < growth <= 15, "EPS_GROWTH_OUTSIDE_5_15_PCT")
+        require(m["stable_eps_years"] >= 5, "STABLE_YEARS_BELOW_5")
+        parts = dict(peg=60 * max(0, 1 - peg / 2),
+                     leverage=20 * (1 - m["debt_to_equity"] / 0.5),
+                     stability=20 * min(m["stable_eps_years"], 10) / 10)
+    elif category == "fast_grower":
+        require(15 < growth <= 30, "EPS_GROWTH_OUTSIDE_15_30_PCT")
+        require(m["revenue_growth_pct"] > 0, "NONPOSITIVE_REVENUE_GROWTH")
+        require(m["stable_eps_years"] >= 4, "STABLE_YEARS_BELOW_4")
+        require(peg <= 1, "PEG_ABOVE_1")
+        parts = dict(peg=60 * (1 - peg), growth=20 * min(growth, 30) / 30,
+                     stability=20 * min(m["stable_eps_years"], 8) / 8)
+    elif category == "cyclical":
+        require(m["full_cycle_years"] >= 8, "CYCLE_BELOW_8_YEARS")
+        require(m["normalized_eps"] > 0, "NONPOSITIVE_NORMALIZED_EPS")
+        if not failed:
+            parts = dict(normalized_pe=max(0, 100 * (1 - m["market_price"] / m["normalized_eps"] / 15)))
+    elif category == "turnaround":
+        require(m["prior_loss_years"] >= 1, "NO_PRIOR_LOSS")
+        require(m["positive_eps_quarters"] >= 4, "POSITIVE_QUARTERS_BELOW_4")
+        require(m["net_debt_to_ebitda"] <= 2, "LEVERAGE_ABOVE_2")
+        require(m["free_cash_flow"] > 0, "NONPOSITIVE_FCF")
+        loss_points = 10 * min(m["prior_loss_years"], 3)
+        parts = dict(base=60, prior_losses=loss_points,
+                     recovery=min(40 - loss_points, 5 * min(m["positive_eps_quarters"] - 4, 4)))
+    else:
+        nav, price = m["net_tangible_assets_per_share"], m["market_price"]
+        require(m["shares"] > 0, "NONPOSITIVE_SHARES")
+        require(nav > 0, "NONPOSITIVE_NAV")
+        require(price <= nav * 0.67, "INSUFFICIENT_NAV_DISCOUNT")
+        require(m["net_debt"] <= 0, "POSITIVE_NET_DEBT")
+        if not failed:
+            parts = dict(nav_discount=100 * (1 - price / nav))
+
+    if failed:
+        return dict(result, failed_rules=failed)
+    raw = sum(parts.values())
+    # A rounded value of 70.0000 is insufficient if the underlying score is lower.
+    return dict(result, score=round(raw, 4), components=parts,
+                simulation_candidate=raw >= CATEGORY_THRESHOLD)
 
 
 def rank_universe(candidates):

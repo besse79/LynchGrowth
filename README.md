@@ -116,3 +116,37 @@ The adapter selects `us-gaap` diluted EPS in the matching currency per share, fr
 SEC facts may be incomplete, inconsistent, restated, or affected by accounting changes and stock splits. The screen does not verify the supplied price, its date, currency, split adjustments, or the issuer identity. Annual filing dates do not establish when a price was available. Nonpositive growth is ineligible. There is no certification or trading authorization.
 
 Run the local regression suite with `python3 -m unittest discover -v`.
+
+## Prospective PAPER close
+
+The daily scan produces research rows. The separate `forward_close.py` process
+reads only a fresh completed report, requires the existing 500 EUR Lynch ledger
+and refuses to process the same valuation date twice. An explicit PAPER switch,
+dry run disabled and rule `PEG_CROSS_1_CATEGORY_70_STOP_10_V1` are all required
+for simulated fills. No real execution route exists.
+
+A candidate must cross from PEG above 1 to PEG at most 1 over consecutive sessions
+with unchanged identity and SEC accession. The category threshold is 70 before
+display rounding. Multiple simultaneous crossings do not select a winner. The
+first subsequent session must reconfirm the entry with a valid quote and FX.
+A 10% stop or PEG above 1 triggers a subsequent-session exit. Fractional sizes
+round down to six decimals and include two-sided stop costs. The ledger supports
+partial sales, while the automatic exit rule closes the entire position.
+
+The ranking score measures PEG alone. The separate category score discloses
+weighted contributions or named rejections. For fast growers the PEG contribution
+is 60 × (1 − PEG), with at most 40 further points for growth and stability.
+A PEG above 0.5 therefore cannot pass even with maximum other contributions.
+Growth and yield use percentage points. Debt to equity uses a ratio. When no
+complete debt total exists, a single disclosed component above half the equity
+may rule out a stalwart. It never substitutes for the total or grants points.
+Historical local availability, index membership and adjustment bases still
+require independent verification.
+
+The legacy integer ledger migration in `migrations/lg.up.sql` is for existing
+integer installations only. Back up the ledger and configuration, test a restore
+on a private PostgreSQL socket and validate balances before changing releases.
+Skip migration on six-decimal installations. The reverse script refuses fractional
+history or sub-cent balances. Retain the decimal schema and repair forward in
+that case. A valuation without its matching state file requires reconciliation
+before another close.
