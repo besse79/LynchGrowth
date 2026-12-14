@@ -296,3 +296,45 @@ source leaves the dated study intact. Successful replacement preserves the
 previous study under its digest. Attempt receipts are also retained. Turning
 off the review only requires removing the opt-in marker. Keep evidence,
 receipts and all reports private. Never restart a close to regenerate a study.
+
+### Interpreting scores and study results
+
+The PEG-only rank and the category score answer different questions. EPS
+growth is a three-interval compound rate over four consecutive fiscal years.
+The profile stores a fraction. The scoring inputs and PEG denominator use
+percentage points. Category boundaries are compared to the exact compounded
+endpoints at 5%, 15% and 30%. A category score requires complete inputs and
+all of its rules. Only the unrounded score can clear the unchanged threshold
+of 70. There is no automatic conversion from a descriptive rank to a signal.
+
+Operating margin, net margin, operating cash flow divided by positive net
+income and return on average positive book equity are descriptive fields.
+Each numerator, denominator and opening equity must match the selected filing,
+period, currency and accession. Ambiguity leaves the affected ratio unavailable.
+None of these additional fields changes the category weights.
+
+`chronological.backtest` requires all exchange sessions in order. Separate
+incompatible calendars before running a panel. A missing row on an included
+session resets the crossing. A missing session invalidates the study.
+Score distributions distinguish missing inputs, failed rules, computed scores
+and scores clearing 70. One observation can have several failed rules. Mean
+point shortfalls refer only to scored observations. Turnaround components
+have interacting caps and no independent shortfall is reported for them.
+
+Gross return uses the same quantities and fills at the unslipped price. Net
+return deducts rounded execution slippage and fees exactly once. Annualized
+Sharpe and Sortino use daily returns, zero hurdle and 252 sessions. Profit
+factor and holding time refer to closed positions only. Undefined statistics
+remain null. An empty local information set has no performance.
+
+A publication-sensitivity session may supply a dated `benchmark` object.
+See `test_score_evidence.py` for the normalized SPY contract. Use an unadjusted
+Yahoo ETF close plus gross ex-date cash distributions without reinvestment.
+Translate each cash flow at the previous available ECB USD per EUR rate
+within five calendar days. Never combine adjusted closes and separate cash
+credits. The benchmark is a comparison proxy with no transaction costs.
+Its archived receipt dates are retained and cannot establish historical
+availability. The optional 24-month subset is shown separately to avoid
+confusing its selected instruments with the principal universe. Each
+chronological segment starts with 500 EUR and no holdings or inherited
+signals. No exploratory window or segment grants certification.

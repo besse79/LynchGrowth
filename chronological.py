@@ -10,6 +10,8 @@ from decimal import Decimal
 from math import sqrt
 from statistics import mean, stdev
 from lynchgrowth import evaluate
+from benchmark import Benchmark
+from score_evidence import ScoreAudit
 from lynch_strategy import score_category
 from paper_portfolio import FEE_RATE, SLIPPAGE_RATE, INITIAL_CASH_EUR, money, size_long_position
 
@@ -49,7 +51,7 @@ def _evaluate(row, day, cutoff, local):
     policy = score_category(row["category"].lower(), metrics)
     return dict(identity=(row["symbol"], row["cik"], row["mic"], row["currency"]),
                 accession=row["accession"], peg=ratio["peg"], score=policy["score"],
-                valid=policy["simulation_candidate"], row=row)
+                valid=policy["simulation_candidate"], policy=policy, row=row)
 
 
 def _mark(observation, day, cutoff, local):
@@ -83,6 +85,10 @@ def backtest(sessions, *, local=True, fractional=False):
     values, exposure, trades, closed = [], [], [], []
     fees = turnover = slippage = max_drawdown = ZERO
     counts = Counter()
+    benchmark = Benchmark()
+    all_scores, crossing_scores = ScoreAudit(), ScoreAudit()
+    audit_dates = []
+    exchanges = set()
     best = None
     last_day = last_cutoff = first_day = None
     for i, session in enumerate(sessions):
@@ -93,6 +99,9 @@ def backtest(sessions, *, local=True, fractional=False):
                 or _instant(session["close_at"]) > cutoff
                 or _instant(session["close_at"]).date() != day):
             raise ValueError("sessions must be chronological decisions after the close")
+        if not local:
+            benchmark.add(day, session.get("benchmark"))
+        audit_dates.append(day)
         last_day, last_cutoff = day, cutoff
         first_day = first_day or day
         current, seen, issuers = {}, set(), set()
@@ -100,16 +109,23 @@ def backtest(sessions, *, local=True, fractional=False):
             key = row["instrument_id"]
             if not key or key in seen or row["cik"] in issuers:
                 raise ValueError("ambiguous instrument or issuer")
+            exchanges.add(row["mic"])
             seen.add(key)
             issuers.add(row["cik"])
             if local and _instant(row["observed_at"]) < _instant(session["close_at"]):
                 raise ValueError("quote precedes the close")
+            if local:
+                counts["unverified_membership"] += int(row.get("membership_verified") is not True)
+                for label in ("observed_at", "facts_observed_at", "membership_observed_at"):
+                    counts["late_" + label] += int(_instant(row[label]) > cutoff)
             observation = _evaluate(row, day, cutoff, local)
             if observation is None:
                 counts["unavailable"] += 1
                 continue
             current[key] = observation
             counts["peg"] += 1
+            all_scores.add(row["category"].lower(), observation["policy"],
+                           profitability=row.get("profitability"))
             counts["scored"] += int(observation["score"] is not None)
         if positions.keys() - current.keys():
             raise ValueError("missing holding observation")
@@ -128,11 +144,14 @@ def backtest(sessions, *, local=True, fractional=False):
             if prior["peg"] > 1 >= obs["peg"]:
                 obs["crossing"] = True
                 counts["crossings"] += 1
+                crossing_scores.add(obs["row"]["category"].lower(), obs["policy"],
+                                    profitability=obs["row"].get("profitability"))
                 if obs["score"] is not None:
                     counts["scored_crossings"] += 1
                     best = max(best or 0, obs["score"])
                 if obs["valid"] and key not in positions:
                     candidates.append(key)
+                    counts["qualified_crossings"] += 1
         for key, side in sorted(pending.items(), key=lambda p: p[1] == "BUY"):
             obs = current.get(key)
             if side == "BUY":
@@ -160,7 +179,8 @@ def backtest(sessions, *, local=True, fractional=False):
                 raise ValueError("below ledger precision")
             fees += fee
             turnover += amount
-            slippage += money(abs(fill - price) * qty * fx)
+            # Compare two ledger-rounded notionals on the same quantity and FX.
+            slippage += abs(amount - money(price * qty * fx))
             if side == "BUY":
                 balance -= amount + fee
                 if balance < ZERO:
@@ -190,6 +210,13 @@ def backtest(sessions, *, local=True, fractional=False):
         values.append(value)
     if not values:
         raise ValueError("empty session panel")
+    if benchmark.count or exchanges:
+        from market_calendar import expected_sessions
+        if benchmark.count and expected_sessions("XNYS", first_day, last_day, as_of=last_cutoff) != audit_dates:
+            raise ValueError("benchmark must cover every US exchange session")
+        for mic in exchanges:
+            if expected_sessions(mic, first_day, last_day, as_of=last_cutoff) != audit_dates:
+                raise ValueError("incomplete or incompatible exchange session panel")
     if not counts["peg"]:
         return dict(status="NO_OBSERVATIONS", certified=False, paper_eligible=False,
                     information_set="LOCAL" if local else "PUBLICATION_SENSITIVITY",
@@ -201,7 +228,10 @@ def backtest(sessions, *, local=True, fractional=False):
     wins = [p for p, _ in closed if p > 0]
     losses = [-p for p, _ in closed if p < 0]
     elapsed = (last_day - first_day).days
+    net_return = float(values[-1] / INITIAL_CASH_EUR - ONE)
     return dict(status="EXPLORATORY",
+                benchmark=benchmark.summary(len(values), net_return),
+                all_scores=all_scores.summary(), crossing_scores=crossing_scores.summary(),
                 information_set="LOCAL" if local else "PUBLICATION_SENSITIVITY",
                 certified=False, paper_eligible=False, fractional=fractional,
                 sessions=len(values), first=str(first_day), last=str(last_day),
@@ -209,7 +239,8 @@ def backtest(sessions, *, local=True, fractional=False):
                 positions=len(positions), pending=len(pending), equity_eur=str(values[-1]),
                 fees_eur=str(fees), slippage_eur=str(slippage),
                 turnover=float(turnover / mean(values)), exposure=mean(exposure),
-                net_return=float(values[-1] / INITIAL_CASH_EUR - ONE),
+                net_return=net_return,
+                gross_return=float((values[-1] + fees + slippage) / INITIAL_CASH_EUR - ONE),
                 annualized_return=float(values[-1] / INITIAL_CASH_EUR) ** (365 / elapsed) - 1
                 if elapsed >= 365 else None, max_drawdown=float(max_drawdown),
                 sharpe=mean(returns)*sqrt(252)/volatility if volatility else None,

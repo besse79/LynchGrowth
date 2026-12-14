@@ -78,3 +78,51 @@ def annual_inputs(profile, companyfacts, currency):
             'tags': list(tags), 'debt': debt, 'equity': equity, 'currency': currency,
             'filed': latest['filed'], 'accession': latest['accession'], 'end': latest['period_end']})
     return facts
+
+
+def profitability(profile, companyfacts, currency):
+    """Descriptive ratios from the selected annual filing only, never a score input."""
+    try:
+        return _profitability(profile, companyfacts, currency)
+    except (ValueError, KeyError, TypeError, ArithmeticError, AttributeError):
+        return {}
+
+
+def _profitability(profile, companyfacts, currency):
+    latest = profile.get("latest")
+    if (currency not in ("EUR", "USD") or not latest or latest.get("currency") != currency
+            or latest.get("provenance_complete") is not True or not latest.get("accession")):
+        return {}
+    first = date.fromisoformat(latest["period_start"])
+    end = date.fromisoformat(latest["period_end"])
+    if not 330 <= (end - first).days <= 400 or date.fromisoformat(latest["filed"]) < end:
+        return {}
+    from datetime import timedelta
+    facts = companyfacts["facts"]["us-gaap"]
+    def value(tag, instant=None):
+        rows = facts.get(tag, {}).get("units", {}).get(currency, [])
+        matches = [r.get("val") for r in rows if r.get("accn") == latest["accession"]
+                   and r.get("filed") == latest["filed"] and r.get("form") in ("10-K", "10-K/A")
+                   and r.get("end") == (instant or latest["period_end"])
+                   and (not r.get("start") if instant else r.get("start") == latest["period_start"])]
+        if matches and all(type(v) in (float, int) and isfinite(v) and v == matches[0]
+                           for v in matches):
+            return matches[0]
+    sales = latest.get("revenue")
+    ratios = {}
+    def ratio(key, numerator, denominator):
+        if (type(numerator) in (int, float) and type(denominator) in (int, float)
+                and denominator > 0 and isfinite(denominator) and isfinite(numerator / denominator)):
+            ratios[key] = numerator / denominator
+    income = value("NetIncomeLoss")
+    ratio("net_margin", income, sales)
+    ratio("operating_margin", value("OperatingIncomeLoss"), sales)
+    ratio("cash_conversion", value("NetCashProvidedByUsedInOperatingActivities"), income)
+    start_equity = value("StockholdersEquity", (first-timedelta(days=1)).isoformat())
+    end_equity = value("StockholdersEquity", latest["period_end"])
+    if start_equity and end_equity and min(start_equity, end_equity) > 0:
+        ratio("roe", income, (start_equity + end_equity) / 2)
+    if not ratios:
+        return {}
+    return {"ratios": ratios, "currency": currency, "accession": latest["accession"],
+            "filed": latest["filed"], "end": latest["period_end"], "paper_eligible": False}

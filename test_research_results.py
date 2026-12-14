@@ -55,3 +55,12 @@ class StudyResultsTests(unittest.TestCase):
                 row[key] = value
                 self.assertEqual(self.publish()["status"], "INVALID")
                 row[key] = old
+
+    def test_fees_and_distribution_reconcile_before_publication(self):
+        row = self.data["full_fractional"]
+        row["gross_return"] += .001
+        self.assertEqual(self.publish()["status"], "INVALID")
+        row["gross_return"] -= .001
+        self.assertEqual(self.publish()["status"], "EXPLORATORY")
+        row["crossing_scores"]["categories"]["fast_grower"]["qualified"] += 1
+        self.assertEqual(self.publish()["status"], "INVALID")
