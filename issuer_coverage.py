@@ -58,9 +58,13 @@ def _check_market(proof, captured, cutoff, calendar):
     return None
 
 
-def _validate_sources(archive, report, cutoff):
+def _validate_sources(archive, report, cutoff, *, prepared=False):
+    scan_at = _instant(report["as_of"])
+    identity_at = _instant(archive["as_of"])
     if (cutoff > datetime.now(timezone.utc) or _instant(archive["as_of"]) > cutoff
-            or _instant(report["as_of"]) != _instant(archive["as_of"])
+            or (not prepared and scan_at != identity_at)
+            or (prepared and not identity_at <= scan_at <= cutoff)
+            or not report["universe_discovery"]["sec_mapping_fetched_at"]
             or _instant(report["universe_discovery"]["sec_mapping_fetched_at"]) > cutoff
             or report["source_policy"] != "SEC_COMPANYFACTS_PLUS_READ_ONLY_MKD"
             or report["status"] != "OK"):
@@ -111,12 +115,20 @@ def collect(archive, report, *, universe_reader=None, market_reader=None, pause=
     return dict(as_of=now.isoformat(), rows=data)
 
 
-def build_coverage(archive, report, capture, *, calendar=expected_sessions):
+def build_coverage(archive, report, capture, *, calendar=expected_sessions, review_at=None):
+    """Match the exact exclusions without changing original receipt timestamps.
+
+    A scheduled review may use evidence prepared before the scan. MKD history
+    stays bound to its capture cutoff and identities are checked at close too.
+    """
     cutoff = _instant(capture["as_of"])
+    as_of = review_at or capture["as_of"]
+    if review_at is not None and not _instant(archive["as_of"]) <= cutoff <= _instant(report["as_of"]):
+        raise ValueError("invalid prepared capture cutoff")
     calendar = lru_cache(maxsize=32)(calendar)
-    proof_rows = _validate_sources(archive, report, cutoff)
+    proof_rows = _validate_sources(archive, report, _instant(as_of), prepared=review_at is not None)
     base = review_aliases(proof_rows, as_of=archive["as_of"])
-    current = review_aliases(proof_rows, as_of=capture["as_of"])
+    current = review_aliases(proof_rows, as_of=as_of)
     ranked = {r["instrument_id"] for r in report["ranking"]}
     issuers = {r["cik"] for r in report["ranking"]}
     observations = []
@@ -178,13 +190,13 @@ def build_coverage(archive, report, capture, *, calendar=expected_sessions):
     if len(sessions) > 1:
         raise ValueError("inconsistent market sessions")
     return dict(status="RESEARCH_ONLY", paper_eligible=False, membership_verified=False,
-                scan_at=report["as_of"], as_of=capture["as_of"], market_day=next(iter(sessions), None),
+                scan_at=report["as_of"], as_of=as_of, market_day=next(iter(sessions), None),
                 excluded=len(proof_rows), corroborated=corroborated, blockers=dict(blockers),
                 peg_count=len(observations), scored_count=sum(r["score"] is not None for r in observations),
                 observations=sorted(observations, key=lambda x: x["symbol"]))
 
 
-def write_snapshot(directory, result):
+def write_snapshot(directory, result, *, keep_history=False):
     """Atomic, private and separate from latest.json and forward.json."""
     directory = Path(directory)
     content = json.dumps(result, allow_nan=False, sort_keys=True).encode()
@@ -199,11 +211,20 @@ def write_snapshot(directory, result):
         if previous["status"] == "INVALID":
             raise ValueError("invalid existing coverage")
         if previous["status"] != "UNAVAILABLE":
-            current = _read(target, 2_000_000).split(b"\n", 1)[0].decode()
+            old = _read(target, 2_000_000)
+            current = old.split(b"\n", 1)[0].decode()
             if digest == current:
                 return digest
             if _instant(result["as_of"]) <= _instant(previous["as_of"]):
                 raise ValueError("refusing a stale or conflicting coverage snapshot")
+            if keep_history:
+                history = directory / ("issuer-coverage-" + current + ".json")
+                try:
+                    os.link(target, history, follow_symlinks=False)
+                except FileExistsError:
+                    if _read(history, 2_000_000) != old:
+                        raise ValueError("conflicting coverage history")
+                os.fsync(fd)
         _publish(directory, target, digest, content)
         os.fsync(fd)
         return digest

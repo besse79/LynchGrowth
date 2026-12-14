@@ -246,3 +246,53 @@ the same directory using `LYNCHGROWTH_REPORT_DIR`. The read-only route
 `/api/research/issuer-coverage/latest` shows dates, coverage, exclusions and
 display fields without embedded source documents. It reports an absent or
 damaged snapshot as unavailable or invalid.
+
+### Scheduled issuer review
+
+The daily runner can launch a separate local review after a successful new
+close. It waits until the PostgreSQL connection has closed. A duplicate
+close, a failed close and a restored cache do not start a review. The worker
+receives no database credentials or SEC contact. It uses local files only,
+rejects Python socket and process creation and has limits of 12 CPU seconds,
+384 MiB of address space and 20 seconds of elapsed time. Failure does not
+cause another close.
+
+Enable the review in the existing private report directory on Linux.
+
+```sh
+umask 077
+mkdir -p -m 700 "$REPORT_DIR/issuer-inbox"
+printf 'RESEARCH_ONLY\n' > "$REPORT_DIR/issuer-inbox/enabled"
+```
+
+The upstream source must provide a fresh issuer archive and a saved MKD
+capture before the next scan. The job never downloads, retimestamps or
+repairs the sources. Supply SHA-256 digests verified against the source
+manifest. Staging stores immutable copies and records when both were received.
+
+```sh
+python3 -B -m issuer_job stage "$REPORT_DIR" \
+  --archive "$ARCHIVE" --archive-sha256 "$ARCHIVE_SHA" \
+  --capture "$CAPTURE" --capture-sha256 "$CAPTURE_SHA"
+```
+
+Use the same normalized evidence contract as the manual review. For the
+automated path the archive cutoff may precede the scan. Every name mismatch
+must still match the resulting daily scan exactly, including the CIK candidates
+and identity validity range. The archive cutoff, capture, package receipt,
+scan and close must occur in that order on the same UTC day. The listing,
+constituent, SEC submission and latest version of the fundamentals must have
+been checked that day. This conservative cadence prevents a previous cycle
+from silently supplying inputs to a new review. The original filing may be
+older. The close must be the latest completed exchange session, with observed
+market history at the actual capture cutoff. The SEC ticker map must have a
+verified receipt that day. Both ticker readers now preserve its digest and
+receipt time in a separate file. Legacy cache entries without a matching
+receipt have a null fetch time until a normal download occurs.
+
+The existing read-only coverage endpoint includes the last automated attempt.
+An absent package, late receipt, incomplete observation window or changed
+source leaves the dated study intact. Successful replacement preserves the
+previous study under its digest. Attempt receipts are also retained. Turning
+off the review only requires removing the opt-in marker. Keep evidence,
+receipts and all reports private. Never restart a close to regenerate a study.

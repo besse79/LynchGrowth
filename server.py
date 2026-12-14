@@ -172,7 +172,9 @@ class Handler(BaseHTTPRequestHandler):
             from issuer_coverage import read_snapshot
             directory = os.getenv("LYNCHGROWTH_REPORT_DIR",
                                   str(Path.home() / ".local/state/lynchgrowth/daily-research"))
-            self.send_bytes(200, json.dumps(read_snapshot(directory), allow_nan=False).encode(),
+            from issuer_job import read_attempt
+            payload = dict(read_snapshot(directory), automation=read_attempt(directory))
+            self.send_bytes(200, json.dumps(payload, allow_nan=False).encode(),
                             "application/json; charset=utf-8")
         elif path == "/api/research/backtest/latest":
             from research_results import read_backtest
@@ -247,6 +249,7 @@ class Handler(BaseHTTPRequestHandler):
                     result["sec_issuer_title"] = ticker_mapping["title"]
                     result["ticker_mapping_source"] = ticker_mapping["mapping_source"]
                     result["ticker_mapping_fetched_at"] = ticker_mapping["mapping_fetched_at"]
+                    result["ticker_mapping_cached"] = ticker_mapping.get("mapping_cached")
             status = 200
         except SECConfigurationError as exc:
             result, status = {"error": str(exc)}, 503

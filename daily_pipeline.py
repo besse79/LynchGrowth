@@ -447,6 +447,7 @@ def main(argv=None):
                 "mkd_identity_only": mkd["identity_only"],
                 "sec_mapping_source": sec["source"],
                 "sec_mapping_fetched_at": sec["fetched_at"],
+                "sec_mapping_receipt_verified": sec["fetched_at"] is not None,
                 "sec_mapping_cached": sec["cached"],
                 "confirmed_universe_count": len(discovery["eligible"]),
             })
