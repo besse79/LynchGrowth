@@ -17,7 +17,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from uuid import UUID
 
-from sec_download import validate_user_agent
+from sec_download import ticker_receipt, validate_user_agent
 
 SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SEC_TICKERS_CACHE_SECONDS = 24 * 60 * 60
@@ -95,7 +95,7 @@ def fetch_sec_ticker_records(user_agent, cache_dir, *, opener=urlopen, now=None)
     else:
         records = _ticker_records(json.loads(payload))
     return {"records": records,
-            "fetched_at": datetime.fromtimestamp(timestamp, timezone.utc).isoformat(),
+            "fetched_at": ticker_receipt(target, payload, timestamp, cached=cached),
             "cached": cached,
             "source": "SEC_COMPANY_TICKERS"}
 

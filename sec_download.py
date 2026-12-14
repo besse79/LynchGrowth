@@ -1,5 +1,7 @@
 """Free SEC Company Facts downloader with an explicit contact User-Agent."""
+from hashlib import sha256
 import json
+import os
 import re
 import time
 from datetime import datetime, timezone
@@ -54,6 +56,46 @@ SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SEC_TICKERS_CACHE_SECONDS = 24 * 60 * 60
 
 
+def ticker_receipt(target, payload, timestamp, *, cached):
+    """Distinguish a verified receipt from the time of a cache read.
+
+    The receipt is auxiliary. A missing, conflicting or unreadable receipt
+    leaves the fetch time unknown without changing ticker selection.
+    """
+    digest = sha256(payload).hexdigest()
+    receipt = target.with_suffix(".receipt.json")
+    now = datetime.fromtimestamp(timestamp, timezone.utc)
+    if cached:
+        try:
+            flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+            with os.fdopen(os.open(receipt, flags), "rb") as stream:
+                raw = stream.read(1025)
+            if len(raw) > 1024:
+                return None
+            event = json.loads(raw)
+            when = datetime.fromisoformat(event["received_at"])
+            if (event["source"] == SEC_TICKERS_URL and event["sha256"] == digest
+                    and when.utcoffset() is not None and when <= now):
+                return when.isoformat()
+        except (OSError, KeyError, ValueError, TypeError, RecursionError):
+            pass
+        return None
+    raw = json.dumps(dict(source=SEC_TICKERS_URL, sha256=digest, received_at=now.isoformat())).encode()
+    temporary = None
+    try:
+        with NamedTemporaryFile(dir=target.parent, delete=False) as handle:
+            temporary = Path(handle.name)
+            handle.write(raw)
+        temporary.replace(receipt)
+    except OSError:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+    return now.isoformat()
+
+
 def resolve_cik(ticker, user_agent, cache_dir, opener=urlopen, now=None):
     """Resolve a current ticker through SEC's public mapping; never infer MKD IDs."""
     if not isinstance(ticker, str):
@@ -102,6 +144,7 @@ def resolve_cik(ticker, user_agent, cache_dir, opener=urlopen, now=None):
                 temporary.unlink(missing_ok=True)
         timestamp = time.time()
 
+    received = ticker_receipt(target, payload, timestamp, cached=cached)
     records = json.loads(payload)
     values = records.values() if isinstance(records, dict) else records
     matches = []
@@ -124,7 +167,7 @@ def resolve_cik(ticker, user_agent, cache_dir, opener=urlopen, now=None):
     result = next(iter(unique.values()))
     result.update({
         "mapping_source": "SEC_COMPANY_TICKERS",
-        "mapping_fetched_at": datetime.fromtimestamp(timestamp, timezone.utc).isoformat(),
+        "mapping_fetched_at": received,
         "mapping_cached": cached,
     })
     return result

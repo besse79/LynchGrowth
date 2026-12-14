@@ -18,6 +18,7 @@
 <div class="panel-head"><div><h2 id="coverage-title">Identités complémentaires</h2>
 <p class="subtle" id="coverage-note">Lecture de la dernière revue des noms divergents…</p></div>
 <span class="tag warn">Recherche uniquement</span></div>
+<p class="warning-copy" id="coverage-automation" role="status"></p>
 <details id="coverage-detail" hidden><summary id="coverage-summary">Voir les observations</summary>
 <p class="warning-copy" id="coverage-gaps"></p>
 <div class="table-wrap"><table><thead><tr><th>Titre</th><th>Place</th><th>Catégorie</th>
@@ -90,14 +91,36 @@ async function loadDashboard(){const caption=document.getElementById('cycle-capt
 async function loadCoverage(){
  const note=document.getElementById('coverage-note');
  const detail=document.getElementById('coverage-detail'),body=document.getElementById('coverage-rows');
- detail.hidden=true; body.replaceChildren();
+ const automation=document.getElementById('coverage-automation');
+ detail.hidden=true; body.replaceChildren(); automation.textContent='';
  try{
   const result=await fetch('/api/research/issuer-coverage/latest',{cache:'no-store'}).then(r=>r.json());
+  const instant=value=>new Date(value).toLocaleString('fr-FR',{timeZone:'Europe/Paris'});
+  const attempt=result.automation||{};
+  const messages={
+   WAITING:'Revue programmée après la prochaine clôture réussie. Des preuves locales du jour sont nécessaires.',
+   DISABLED:'Publication automatique désactivée.',
+   PUBLISHED:'Revue automatique publiée.',
+   NO_PACKAGE:'Aucun dossier local à jour.',
+   STALE_PACKAGE:'Dossier périmé ou reçu après le scan.',
+   INVALID_PACKAGE:'Pièces locales incohérentes.',
+   UNVERIFIED_CLOSE:'Clôture non vérifiée.',
+   STALE_PROOF:'Justificatifs périmés.',
+   INCOMPLETE_MARKET:'Contrôle de séance ou de cours incomplet.',
+   NO_OBSERVATIONS:'Aucun PEG exploitable.',
+   SOURCE_CHANGED:'Les sources ont changé pendant le contrôle.',
+   PUBLICATION_FAILED:'Publication refusée.',
+   TIMEOUT:'Délai de calcul dépassé.',
+   WORKER_FAILED:'Échec du traitement isolé.'
+  };
+  const stamp=attempt.attempted_at?'Tentative du '+instant(attempt.attempted_at)+' (Paris) · ':'';
+  const retained=attempt.attempted_at&&attempt.status!=='PUBLISHED'&&result.status==='RESEARCH_ONLY';
+  automation.textContent=stamp+(messages[attempt.status]||'État de la revue indisponible.')+
+    (retained?' La précédente revue datée reste affichée.':'');
   if(result.status!=='RESEARCH_ONLY'){
    note.textContent=result.status==='INVALID'?'Archive de couverture incohérente.':'Étude complémentaire indisponible.';
    return;
   }
-  const instant=value=>new Date(value).toLocaleString('fr-FR',{timeZone:'Europe/Paris'});
   note.textContent='État au '+instant(result.as_of)+' (Paris) · séance du '+(result.market_day||'—')+
    '. Sur '+result.excluded+' noms divergents du scan du '+instant(result.scan_at)+', '+result.corroborated+
    ' identités ont été recoupées pour la recherche. Les exclusions PAPER restent en place. Ces données ne reconstituent pas un signal passé.';

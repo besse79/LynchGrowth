@@ -308,9 +308,28 @@ def _close_locked(db, directory, now, approved):
     return result['valuation']
 
 
-if __name__ == '__main__':
+def _review_after_commit(directory, result):
+    if result == 'already closed':
+        return
+    try:
+        from issuer_job import after_close
+        after_close(directory)
+    except Exception:
+        # A separate research export cannot change a committed close or
+        # cause the scheduler to repeat it. No data or credentials in logs.
+        import sys
+        print('LynchGrowth issuer review unavailable after close', file=sys.stderr)
+
+
+def main():
     approved = (os.getenv('LYNCH_ENTRY_RULE') == RULE
                 and os.getenv('LYNCH_PAPER_AUTOMATION_ENABLED') == 'true'
                 and os.getenv('LYNCH_PAPER_DRY_RUN') == 'false')
+    directory = Path(os.environ['LYNCHGROWTH_REPORT_DIR'])
     with psycopg.connect(os.environ['LYNCH_PAPER_DSN'], autocommit=True) as db:
-        close(db, Path(os.environ['LYNCHGROWTH_REPORT_DIR']), datetime.now(timezone.utc), approved)
+        result = close(db, directory, datetime.now(timezone.utc), approved)
+    _review_after_commit(directory, result)
+
+
+if __name__ == '__main__':
+    main()
