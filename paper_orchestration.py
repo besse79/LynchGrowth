@@ -171,7 +171,7 @@ def run_paper_orchestration(report, *, dsn=None, enabled=False, dry_run=False,
                             "paper_enabled": False}
                 equity = cash
             eur_per_unit = evidence.get("eur_per_unit", 1)
-            quantity = size_long_position(
+            quantity = size_long_position(fractional=True,
                 cash_eur=cash, equity_eur=equity, price=price,
                 eur_per_unit=eur_per_unit, stop_price=stop,
                 open_positions=len(positions),
@@ -182,7 +182,7 @@ def run_paper_orchestration(report, *, dsn=None, enabled=False, dry_run=False,
                         "paper_enabled": False}
             if dry_run:
                 return {"status": "DRY_RUN", "reason": None, "signals": 1,
-                        "quantity": quantity, "idempotency_key": key,
+                        "quantity": float(quantity), "idempotency_key": key,
                         "ledger_writes": 0, "real_orders": 0, "paper_enabled": False}
             outcome = ledger.apply_fill(
                 account_id=ACCOUNT_ID,

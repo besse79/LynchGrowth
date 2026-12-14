@@ -111,9 +111,9 @@ class LynchPostgresPaperPortfolioTests(unittest.TestCase):
             cur.execute("SELECT count(*) FROM lg_paper_valuation WHERE account_id=%s", (account,))
             self.assertEqual(cur.fetchone()[0], valuations_before)
             cur.execute("SELECT cash FROM lg_paper_account WHERE account_id=%s", (account,))
-            self.assertEqual(str(cur.fetchone()[0]), "500.00")
+            self.assertEqual(str(cur.fetchone()[0]), "500.00000000")
         self.assertEqual(result["status"], "AVAILABLE")
-        self.assertEqual(result["cash_eur"], "500.00")
+        self.assertEqual(result["cash_eur"], "500.00000000")
         self.assertEqual(result["positions"], [])
         self.assertFalse(result["paper_enabled"])
         self.assertFalse(result["paper_eligible"])
@@ -129,8 +129,8 @@ class LynchPostgresPaperPortfolioTests(unittest.TestCase):
         ledger.initialize()
         account = "test-" + str(uuid4())
         instrument = uuid4()
-        self.assertEqual(ledger.ensure_account(account)["cash_eur"], "500.00")
-        self.assertEqual(ledger.ensure_account(account)["cash_eur"], "500.00")
+        self.assertEqual(ledger.ensure_account(account)["cash_eur"], "500.00000000")
+        self.assertEqual(ledger.ensure_account(account)["cash_eur"], "500.00000000")
 
         # Frozen, synthetic fixture shaped like strategy inputs. It exists only
         # in this isolated test and is never read by the daily scanner/runtime.
@@ -164,20 +164,20 @@ class LynchPostgresPaperPortfolioTests(unittest.TestCase):
         buy_evidence = evidence("2026-12-02", market_price=10)
         with self.assertRaisesRegex(ValueError, "Lynch category simulation signal"):
             ledger.apply_fill(
-                account_id=account, instrument_id=instrument, side="BUY", quantity=5,
+                account_id=account, instrument_id=instrument, side="BUY", quantity=Decimal("5.123456"),
                 price="10", currency="EUR", idempotency_key=account + ":NO-SIGNAL",
                 signal_at=signal_at, executed_at="2026-12-02T21:05:00Z",
                 stop_price="9", evidence=buy_evidence,
             )
         buy = ledger.apply_fill(
-            account_id=account, instrument_id=instrument, side="BUY", quantity=5,
+            account_id=account, instrument_id=instrument, side="BUY", quantity=Decimal("5.123456"),
             price="10", currency="EUR", idempotency_key=account + ":BUY",
             signal_at=signal_at, executed_at="2026-12-02T21:05:00Z",
             stop_price="9", evidence=buy_evidence, strategy_evidence=strategy,
         )
         self.assertEqual(buy["status"], "RECORDED")
         duplicate = ledger.apply_fill(
-            account_id=account, instrument_id=instrument, side="BUY", quantity=5,
+            account_id=account, instrument_id=instrument, side="BUY", quantity=Decimal("5.123456"),
             price="10", currency="EUR", idempotency_key=account + ":BUY",
             signal_at=signal_at, executed_at="2026-12-02T21:05:00Z",
             stop_price="9", evidence=buy_evidence, strategy_evidence=strategy,
@@ -197,12 +197,17 @@ class LynchPostgresPaperPortfolioTests(unittest.TestCase):
         )
         self.assertEqual(first_mark, second_mark)
         sell_args = dict(
-            account_id=account, instrument_id=instrument, side="SELL", quantity=5,
+            account_id=account, instrument_id=instrument, side="SELL", quantity=Decimal("5.123456"),
             price="8", currency="EUR", idempotency_key=account + ":SELL",
             signal_at="2026-12-03T20:00:00Z", executed_at="2026-12-04T21:05:00Z",
             stop_price=None, evidence=evidence("2026-12-04", market_price=8),
             exit_reason=cycle["exit_reason"],
         )
+        part = dict(sell_args, quantity=Decimal("0.123456"), idempotency_key=account+":PART")
+        self.assertEqual(ledger.apply_fill(**part)["status"], "RECORDED")
+        self.assertEqual(ledger.apply_fill(**part)["status"], "DUPLICATE")
+        self.assertEqual(Decimal(ledger.read_status(account)["positions"][0]["quantity"]), 5)
+        sell_args["quantity"] = Decimal("5")
         self.assertEqual(ledger.apply_fill(**sell_args)["status"], "RECORDED")
         self.assertEqual(ledger.apply_fill(**sell_args)["status"], "DUPLICATE")
         with connection.cursor() as cur:
@@ -212,7 +217,7 @@ class LynchPostgresPaperPortfolioTests(unittest.TestCase):
             trades = cur.fetchone()[0]
             cur.execute("SELECT count(*) FROM lg_paper_position WHERE account_id=%s", (account,))
             positions = cur.fetchone()[0]
-        self.assertEqual(trades, 2)
+        self.assertEqual(trades, 3)
         self.assertEqual(positions, 0)
         self.assertLess(cash, Decimal("500"))
 
@@ -229,7 +234,7 @@ class LynchPostgresPaperPortfolioTests(unittest.TestCase):
         def call_fill():
             with psycopg.connect(dsn) as conn:
                 return PostgresPaperLedger(conn).apply_fill(
-                    account_id=account, instrument_id=instrument, side="BUY", quantity=5,
+                    account_id=account, instrument_id=instrument, side="BUY", quantity=Decimal("5.123456"),
                     price="10", currency="EUR", idempotency_key=account + ":BUY",
                     signal_at="2026-12-01T20:00:00Z", executed_at="2026-12-01T21:05:00Z",
                     stop_price="9", evidence=evidence(), strategy_evidence={

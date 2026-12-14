@@ -123,13 +123,28 @@ class Handler(BaseHTTPRequestHandler):
             )
             if ledger.get("status") != "AVAILABLE":
                 reasons.append(ledger.get("reason", "PAPER PostgreSQL account is not available"))
-            reasons.extend((
-                "Ticker-to-issuer and MKD UUID identity confirmation is still required.",
-                "MKD staged_unverified data is research-only until a provenance-backed simulation is explicitly reviewed.",
-            ))
+            from forward_close import RULE
+            enabled = (not reasons and os.getenv("LYNCH_ENTRY_RULE") == RULE
+                       and os.getenv("LYNCH_PAPER_AUTOMATION_ENABLED") == "true"
+                       and os.getenv("LYNCH_PAPER_DRY_RUN") == "false")
+            close = {}
+            if enabled:
+                try:
+                    with open(os.path.join(os.environ["LYNCHGROWTH_REPORT_DIR"], "forward.json")) as f:
+                        state = json.load(f)
+                    close = {"at": state["at"], "pending": len(state["pending"]),
+                             "fills": len(state["fills"]), "rule": state.get("rule")}
+                except (KeyError, OSError, TypeError, ValueError):
+                    reasons.append("Clôture PAPER indisponible")
+            else:
+                reasons.append("Simulation automatique non autorisée ou indisponible")
             status = {
-                "mode": "RESEARCH_ONLY",
-                "paper_enabled": False,
+                "mode": "PAPER_SIMULATION_ONLY" if enabled else "RESEARCH_ONLY",
+                "paper_enabled": enabled,
+                "live_execution_authorized": False,
+                "endpoint_read_only": True,
+                "forward_close": close,
+                "configured_rule": RULE if enabled else None,
                 "paper_eligible": False,
                 "initial_capital_eur": ledger.get("initial_cash_eur", "500.00"),
                 "ledger_status": ledger.get("status"),
