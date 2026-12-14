@@ -147,7 +147,7 @@ class PaperOrchestrationPostgresTests(unittest.TestCase):
             return accounts, positions, trades, str(cash), created_at, tables
 
         before = counts()
-        self.assertEqual(before[0:4], (1, 0, 0, "500.00"))
+        self.assertEqual(before[0:4], (1, 0, 0, "500.00000000"))
         no_signal = run_paper_orchestration(
             {"status": "OK", "source_policy": "SEC_COMPANYFACTS_PLUS_READ_ONLY_MKD",
              "ranking": [{"status": "RESEARCH_RANKED", "score": 99}]},

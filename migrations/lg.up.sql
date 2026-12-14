@@ -1,0 +1,17 @@
+BEGIN;
+SET LOCAL lock_timeout='3s';
+SET LOCAL search_path=public;
+DO $$ BEGIN IF current_database() NOT IN ('lynchgrowth_paper','six_lg') THEN RAISE EXCEPTION 'wrong database'; END IF; END $$;
+LOCK TABLE lg_paper_trade,lg_paper_position IN ACCESS EXCLUSIVE MODE;
+ALTER TABLE lg_paper_trade RENAME COLUMN quantity TO quantity_v1;
+ALTER TABLE lg_paper_trade ALTER COLUMN quantity_v1 DROP NOT NULL, ADD COLUMN quantity numeric(25,6) CHECK (quantity>0 AND quantity<1e19);
+UPDATE lg_paper_trade SET quantity=quantity_v1;
+ALTER TABLE lg_paper_trade ALTER COLUMN quantity SET NOT NULL;
+ALTER TABLE lg_paper_position RENAME COLUMN quantity TO quantity_v1;
+ALTER TABLE lg_paper_position ALTER COLUMN quantity_v1 DROP NOT NULL, ADD COLUMN quantity numeric(25,6) CHECK (quantity>0 AND quantity<1e19);
+UPDATE lg_paper_position SET quantity=quantity_v1;
+ALTER TABLE lg_paper_position ALTER COLUMN quantity SET NOT NULL;
+ALTER TABLE lg_paper_account ALTER COLUMN cash TYPE numeric(24,8);
+ALTER TABLE lg_paper_valuation ALTER COLUMN cash_eur TYPE numeric(24,8);
+ALTER TABLE lg_paper_valuation ALTER COLUMN equity_eur TYPE numeric(24,8);
+COMMIT;

@@ -95,8 +95,8 @@ def size_long_position(*, cash_eur, equity_eur, price, eur_per_unit,
                        stop_price, max_positions=MAX_POSITIONS,
                        open_positions=0, risk_fraction=MAX_TRADE_RISK_FRACTION,
                        exposure_fraction=MAX_POSITION_EQUITY_FRACTION,
-                       fee_rate=FEE_RATE, slippage_rate=SLIPPAGE_RATE):
-    """Integer-share long sizing, capped by both 2% stop risk and 20% exposure."""
+                       fee_rate=FEE_RATE, slippage_rate=SLIPPAGE_RATE, fractional=False):
+    """PAPER long sizing, capped by both 2% stop risk and 20% exposure."""
     cash, equity = _decimal(cash_eur, "cash_eur"), _decimal(equity_eur, "equity_eur")
     px, fx = _decimal(price, "price"), _decimal(eur_per_unit, "eur_per_unit")
     stop = _decimal(stop_price, "stop_price")
@@ -112,6 +112,15 @@ def size_long_position(*, cash_eur, equity_eur, price, eur_per_unit,
     fill = px * (1 + slip)
     cost_per_share = fill * fx * (1 + fee)
     risk_per_share = (fill - stop) * fx
+    if fractional:
+        net_stop = stop * fx * (1 - slip) * (1 - fee)
+        risk_cost = cost_per_share - net_stop
+        if fee >= 1 or risk_cost <= 0:
+            raise ValueError("invalid round-trip cost")
+        limit = min(cash / cost_per_share, equity * exposure / cost_per_share,
+                    equity * risk / risk_cost)
+        qty = limit.quantize(Decimal("0.000001"), rounding=ROUND_FLOOR)
+        return qty if money(qty * fill * fx * fee) > 0 or fee == 0 else 0
     by_risk = int((equity * risk / risk_per_share).to_integral_value(rounding=ROUND_FLOOR))
     by_exposure = int((equity * exposure / cost_per_share).to_integral_value(rounding=ROUND_FLOOR))
     by_cash = int((cash / cost_per_share).to_integral_value(rounding=ROUND_FLOOR))
@@ -175,24 +184,24 @@ class PostgresPaperLedger:
         """CREATE TABLE IF NOT EXISTS lg_paper_account (
           account_id TEXT PRIMARY KEY, currency TEXT NOT NULL CHECK(currency='EUR'),
           initial_cash NUMERIC(18,2) NOT NULL CHECK(initial_cash=500),
-          cash NUMERIC(18,2) NOT NULL CHECK(cash>=0), created_at TIMESTAMPTZ NOT NULL DEFAULT now())""",
+          cash NUMERIC(24,8) NOT NULL CHECK(cash>=0), created_at TIMESTAMPTZ NOT NULL DEFAULT now())""",
         """CREATE TABLE IF NOT EXISTS lg_paper_position (
           account_id TEXT NOT NULL REFERENCES lg_paper_account(account_id),
           instrument_id UUID NOT NULL, currency TEXT NOT NULL CHECK(currency IN ('EUR','USD')),
-          quantity BIGINT NOT NULL CHECK(quantity>0), entry_price NUMERIC(24,8) NOT NULL,
+          quantity NUMERIC(25,6) NOT NULL CHECK(quantity>0), entry_price NUMERIC(24,8) NOT NULL,
           stop_price NUMERIC(24,8) NOT NULL, eur_per_unit NUMERIC(24,12) NOT NULL,
           opened_at TIMESTAMPTZ NOT NULL, PRIMARY KEY(account_id,instrument_id))""",
         """CREATE TABLE IF NOT EXISTS lg_paper_trade (
           id BIGSERIAL PRIMARY KEY, account_id TEXT NOT NULL REFERENCES lg_paper_account(account_id),
           instrument_id UUID NOT NULL, side TEXT NOT NULL CHECK(side IN ('BUY','SELL')),
-          quantity BIGINT NOT NULL CHECK(quantity>0), price NUMERIC(24,8) NOT NULL,
+          quantity NUMERIC(25,6) NOT NULL CHECK(quantity>0), price NUMERIC(24,8) NOT NULL,
           fee_eur NUMERIC(18,8) NOT NULL, currency TEXT NOT NULL CHECK(currency IN ('EUR','USD')),
           idempotency_key TEXT NOT NULL UNIQUE, signal_at TIMESTAMPTZ NOT NULL,
           executed_at TIMESTAMPTZ NOT NULL, evidence JSONB NOT NULL)""",
         """CREATE TABLE IF NOT EXISTS lg_paper_valuation (
           account_id TEXT NOT NULL REFERENCES lg_paper_account(account_id),
-          valuation_date DATE NOT NULL, cash_eur NUMERIC(18,2) NOT NULL,
-          equity_eur NUMERIC(18,2) NOT NULL, evidence JSONB NOT NULL,
+          valuation_date DATE NOT NULL, cash_eur NUMERIC(24,8) NOT NULL,
+          equity_eur NUMERIC(24,8) NOT NULL, evidence JSONB NOT NULL,
           PRIMARY KEY(account_id,valuation_date))""",
     )
 
@@ -220,8 +229,8 @@ class PostgresPaperLedger:
     def apply_fill(self, *, account_id, instrument_id, side, quantity, price, currency,
                    idempotency_key, signal_at, executed_at, stop_price, evidence,
                    strategy_evidence=None, exit_reason=None):
-        if side not in ("BUY", "SELL") or type(quantity) is not int or quantity <= 0:
-            raise ValueError("only positive integer long-only fills are supported")
+        if side not in ("BUY", "SELL") or not valid_quantity(quantity):
+            raise ValueError("only positive six-decimal long-only fills are supported")
         px = _decimal(price, "price")
         if px <= 0 or not idempotency_key:
             raise ValueError("price and idempotency key required")
@@ -246,7 +255,10 @@ class PostgresPaperLedger:
             raise ValueError("SELL requires a documented strategy exit reason")
         fill_price = px * (1 + SLIPPAGE_RATE if side == "BUY" else 1 - SLIPPAGE_RATE)
         notional_eur = fill_price * quantity * fx
-        fee_eur = notional_eur * FEE_RATE
+        fee_eur = money(notional_eur * FEE_RATE)
+        notional_eur = money(notional_eur)
+        if notional_eur <= 0 or fee_eur <= 0:
+            raise ValueError("amount below ledger fee precision")
         with self.connection.transaction():
             with self.connection.cursor() as cur:
                 cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (idempotency_key,))
@@ -273,10 +285,10 @@ class PostgresPaperLedger:
                         FROM lg_paper_position WHERE account_id=%s""", (account_id,))
                     invested = Decimal(cur.fetchone()[0])
                     equity = cash + invested
-                    risk_per_share = (fill_price - _decimal(stop_price, "stop_price")) * fx
+                    risk_per_share = (fill_price * (1+FEE_RATE) - _decimal(stop_price, "stop_price") * (1-SLIPPAGE_RATE) * (1-FEE_RATE)) * fx
                     if risk_per_share * quantity > equity * MAX_TRADE_RISK_FRACTION:
                         raise ValueError("position exceeds the 2% stop-risk limit")
-                    if notional_eur > equity * MAX_POSITION_EQUITY_FRACTION:
+                    if notional_eur + fee_eur > equity * MAX_POSITION_EQUITY_FRACTION:
                         raise ValueError("position exceeds the 20% exposure limit")
                     new_cash = cash - notional_eur - fee_eur
                     cur.execute("""INSERT INTO lg_paper_position
@@ -284,11 +296,15 @@ class PostgresPaperLedger:
                         VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
                         (account_id,instrument_id,currency,quantity,fill_price,stop_price,fx,executed_at))
                 else:
-                    if not position or int(position[0]) != quantity:
-                        raise ValueError("SELL must close the entire existing long position")
+                    if not position or position[0] < quantity:
+                        raise ValueError("SELL exceeds existing long position")
                     new_cash = cash + notional_eur - fee_eur
-                    cur.execute("DELETE FROM lg_paper_position WHERE account_id=%s AND instrument_id=%s",
-                                (account_id,instrument_id))
+                    if quantity == position[0]:
+                        cur.execute("DELETE FROM lg_paper_position WHERE account_id=%s AND instrument_id=%s",
+                                    (account_id,instrument_id))
+                    else:
+                        cur.execute("UPDATE lg_paper_position SET quantity=quantity-%s WHERE account_id=%s AND instrument_id=%s",
+                                    (quantity,account_id,instrument_id))
                 cur.execute("UPDATE lg_paper_account SET cash=%s WHERE account_id=%s", (new_cash,account_id))
                 cur.execute("""INSERT INTO lg_paper_trade
                     (account_id,instrument_id,side,quantity,price,fee_eur,currency,idempotency_key,
@@ -317,7 +333,7 @@ class PostgresPaperLedger:
                 cash = Decimal(row[0])
                 cur.execute("""SELECT instrument_id,currency,quantity FROM lg_paper_position
                     WHERE account_id=%s ORDER BY instrument_id FOR UPDATE""", (account_id,))
-                positions = {str(r[0]): (r[1], int(r[2])) for r in cur.fetchall()}
+                positions = {str(r[0]): (r[1], Decimal(r[2])) for r in cur.fetchall()}
                 mark_map = {}
                 total = cash
                 stored_marks = []
@@ -367,11 +383,12 @@ class PostgresPaperLedger:
                     total += price * quantity * fx
                     stored_marks.append({
                         "instrument_id": instrument, "currency": currency,
-                        "quantity": quantity, "price": str(price),
+                        "quantity": str(quantity), "price": str(price),
                         "eur_per_unit": str(fx), "evidence": evidence,
                     })
                 if set(mark_map) != set(positions):
                     raise ValueError("every open position requires exactly one MKD mark")
+                total = money(total)
                 cur.execute("""INSERT INTO lg_paper_valuation(account_id,valuation_date,cash_eur,equity_eur,evidence)
                     VALUES (%s,%s,%s,%s,%s::jsonb)
                     ON CONFLICT(account_id,valuation_date) DO NOTHING""",
@@ -401,7 +418,7 @@ class PostgresPaperLedger:
                 cur.execute("""SELECT instrument_id,currency,quantity,entry_price,stop_price,opened_at
                     FROM lg_paper_position WHERE account_id=%s ORDER BY instrument_id""", (account_id,))
                 positions = [{"instrument_id": str(row[0]), "currency": row[1],
-                              "quantity": int(row[2]), "entry_price": str(row[3]),
+                              "quantity": str(row[2]), "entry_price": str(row[3]),
                               "stop_price": str(row[4]), "opened_at": row[5].isoformat()}
                              for row in cur.fetchall()]
                 cur.execute("""SELECT valuation_date,cash_eur,equity_eur
@@ -458,3 +475,11 @@ def read_status_from_dsn(dsn, account_id="lynchgrowth-paper-500-eur"):
         return {"status": "UNAVAILABLE", "paper_enabled": False,
                 "paper_eligible": False, "positions": [], "trade_count": 0,
                 "reason": "PAPER ledger read failed"}
+
+def valid_quantity(q):
+    return (type(q) in (int, Decimal) and Decimal(q).is_finite()
+            and 0 < q < 10**19 and Decimal(q).as_tuple().exponent >= -6)
+
+def money(value):
+    from decimal import ROUND_HALF_UP
+    return value.quantize(Decimal("0.00000001"), rounding=ROUND_HALF_UP)

@@ -109,7 +109,7 @@ def execute(ledger, state, rows, status, now, approved):
         ev = evidence(rows[iid], now)
         if pos['currency'] != ev['currency']:
             raise ValueError('held currency changed')
-        equity += Decimal(str(ev['market_price'])) * Decimal(ev['eur_per_unit']) * pos['quantity']
+        equity += Decimal(str(ev['market_price'])) * Decimal(ev['eur_per_unit']) * Decimal(str(pos['quantity']))
         marks[iid] = ev
     if approved and state.get('rule') == RULE:
         for iid, side in state['pending'].items():
@@ -137,7 +137,7 @@ def execute(ledger, state, rows, status, now, approved):
                 reason = exit_rule(old, pos)
                 if not reason:
                     raise ValueError('exit trigger not confirmed')
-                ledger.apply_fill(**params, quantity=pos['quantity'], stop_price=None,
+                ledger.apply_fill(**params, quantity=Decimal(str(pos['quantity'])), stop_price=None,
                                   exit_reason=reason, idempotency_key=f'lg-exit-{iid}-{at}')
                 del marks[iid]
             elif side == 'BUY' and iid not in held and ready(old) and ready(row):
@@ -157,7 +157,7 @@ def execute(ledger, state, rows, status, now, approved):
                               currency=row['currency'], signal_at=at, execution_at=now.isoformat(),
                               evidence=ev, strategy_evidence=old['category_policy'], stop_price=str(stop))
                 key = _validate_signal(signal, old)[-1]
-                qty = size_long_position(cash_eur=cash, equity_eur=equity, price=price,
+                qty = size_long_position(fractional=True, cash_eur=cash, equity_eur=equity, price=price,
                                          eur_per_unit=ev['eur_per_unit'], stop_price=stop,
                                          open_positions=len(held))
                 if not qty:

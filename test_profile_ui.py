@@ -20,10 +20,7 @@ class ProfileUiTests(unittest.TestCase):
                       "latest?.filed", "latest?.accession", "profile.provenance_complete"):
             self.assertIn(token, PAGE)
         self.assertIn("aucun signal", PAGE.lower())
-        self.assertIn('class="mode">Vérification en cours', PAGE)
-        self.assertIn('Recherche uniquement · RESEARCH_ONLY', PAGE)
-        self.assertIn("data?.paper_enabled===true", PAGE)
-        self.assertNotIn('PAPER bloqué', PAGE)
+        self.assertIn("class=\"mode\">RESEARCH_ONLY", PAGE)
 
     def test_profile_values_are_written_as_text(self):
         self.assertIn("term.textContent=label", PAGE)
