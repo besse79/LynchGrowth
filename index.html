@@ -14,6 +14,16 @@
 <section class="panel" aria-labelledby="daily-title"><div class="panel-head"><div><h2 id="daily-title">Classement de recherche</h2><p class="subtle">PEG, profil de croissance et données datées; classement descriptif sans signal ni éligibilité PAPER.</p></div><span id="report-badge" class="tag">En attente</span></div><div id="report-warning" class="warning-copy" aria-live="polite"></div><div class="table-wrap"><table><thead><tr><th>Rang</th><th>Ticker</th><th>Place / devise</th><th>Catégorie</th><th>Score PEG</th><th>PEG</th><th>Croissance EPS</th><th>Prix / séance</th><th>Décision / motif</th></tr></thead><tbody id="ranking-rows"><tr><td class="empty" colspan="9">Aucun rapport chargé. Les entrées non validées restent exclues.</td></tr></tbody></table></div></section>
 <section class="panel"><div class="panel-head"><div><h2>Instruments exclus</h2><p class="subtle">Motifs explicites du dernier cycle; aucune donnée manquante n’est imputée.</p></div><span id="excluded-badge" class="tag">0</span></div><div class="table-wrap"><table style="min-width:600px"><thead><tr><th>Ticker</th><th>Place</th><th>Devise</th><th>Motif de rejet</th></tr></thead><tbody id="excluded-rows"><tr><td class="empty" colspan="4">Aucune liste d’exclusion chargée.</td></tr></tbody></table></div></section>
 <div class="two-col"><section class="panel" id="paper-status" aria-live="polite"><div class="panel-head"><div><h2>Portefeuille PAPER</h2><p id="forward-status" class="subtle"></p><p class="subtle">Compte indépendant · 500 EUR initiaux · ordres réels désactivés</p></div><span class="tag blocked">État en cours de vérification</span></div><div class="ledger-grid"><div class="ledger-cell"><span>Capital initial</span><strong>500,00 EUR</strong></div><div class="ledger-cell"><span>Liquidités</span><strong id="cash-value">Indisponible</strong></div><div class="ledger-cell"><span>Positions / trades</span><strong id="position-count">0 / 0</strong></div></div><ul id="paper-blockers" class="blockers"><li>Lecture de l’état du portefeuille…</li></ul><p id="paper-notice" class="warning-copy"></p></section><section class="panel"><div class="panel-head"><div><h2>Données et automatisation</h2><p class="subtle">Contrôles de provenance, identité, fraîcheur et persistance.</p></div><span id="data-badge" class="tag warn">À contrôler</span></div><p id="daily-diagnostics" class="warning-copy" aria-live="polite">Chargement des prérequis…</p><p class="warning-copy">L’absence de position ne déclenche aucun achat forcé. Les candidats rejetés restent visibles avec leur motif.</p></section></div>
+<section class="panel" aria-labelledby="coverage-title">
+<div class="panel-head"><div><h2 id="coverage-title">Identités complémentaires</h2>
+<p class="subtle" id="coverage-note">Lecture de la dernière revue des noms divergents…</p></div>
+<span class="tag warn">Recherche uniquement</span></div>
+<details id="coverage-detail" hidden><summary id="coverage-summary">Voir les observations</summary>
+<p class="warning-copy" id="coverage-gaps"></p>
+<div class="table-wrap"><table><thead><tr><th>Titre</th><th>Place</th><th>Catégorie</th>
+<th>PEG</th><th>Note / 100</th><th>Motif de la note absente</th><th>Séance</th><th>Cours reçu le</th><th>Comptes reçus le</th></tr></thead>
+<tbody id="coverage-rows"></tbody></table></div></details>
+</section>
 <section class="panel" aria-labelledby="study-title">
 <div class="panel-head"><div><h2 id="study-title">Backtest de recherche</h2>
 <p class="subtle" id="study-note">Lecture de la dernière étude archivée…</p></div>
@@ -77,6 +87,49 @@ function showPaper(data){
  if(enabled)status.textContent+=' Quantités PAPER à six décimales.'
  document.getElementById('cash-value').textContent=data?.cash_eur==null?'Indisponible':fmt(Number(data.cash_eur))+' EUR';document.getElementById('position-count').textContent=(data?.positions?.length??0)+' / '+(data?.trade_count??0);const list=document.getElementById('paper-blockers');list.replaceChildren();for(const reason of data?.ineligibility_reasons||['Aucun statut PAPER disponible.']){const item=document.createElement('li');item.textContent=reason;list.appendChild(item);}document.getElementById('paper-notice').textContent=data?.data_notice||'Simulation non certifiée; exécution réelle désactivée.';}
 async function loadDashboard(){const caption=document.getElementById('cycle-caption');caption.textContent='Actualisation des diagnostics en lecture seule…';try{const [diagnosticResponse,reportResponse,paperResponse]=await Promise.all([fetch('/api/research/daily/status',{cache:'no-store'}),fetch('/api/research/daily/latest',{cache:'no-store'}),fetch('/api/paper/status',{cache:'no-store'})]);const [diagnostics,latest,paper]=await Promise.all([diagnosticResponse.json(),reportResponse.json(),paperResponse.json()]);showDiagnostics(diagnostics);showReport(latest);showPaper(paper);caption.textContent='Consulté le '+new Date().toLocaleString('fr-FR',{timeZone:'Europe/Paris'})+' · appels GET uniquement';}catch{caption.textContent='État des sources indisponible; aucune action PAPER n’est déclenchée.';setBadge(document.getElementById('data-badge'),'API indisponible','blocked');}}
+async function loadCoverage(){
+ const note=document.getElementById('coverage-note');
+ const detail=document.getElementById('coverage-detail'),body=document.getElementById('coverage-rows');
+ detail.hidden=true; body.replaceChildren();
+ try{
+  const result=await fetch('/api/research/issuer-coverage/latest',{cache:'no-store'}).then(r=>r.json());
+  if(result.status!=='RESEARCH_ONLY'){
+   note.textContent=result.status==='INVALID'?'Archive de couverture incohérente.':'Étude complémentaire indisponible.';
+   return;
+  }
+  const instant=value=>new Date(value).toLocaleString('fr-FR',{timeZone:'Europe/Paris'});
+  note.textContent='État au '+instant(result.as_of)+' (Paris) · séance du '+(result.market_day||'—')+
+   '. Sur '+result.excluded+' noms divergents du scan du '+instant(result.scan_at)+', '+result.corroborated+
+   ' identités ont été recoupées pour la recherche. Les exclusions PAPER restent en place. Ces données ne reconstituent pas un signal passé.';
+  document.getElementById('coverage-summary').textContent='Voir les '+result.peg_count+' PEG et les '+result.scored_count+' notes disponibles';
+  const labels={
+   LATEST_EPS_REVENUE_NOT_FROM_SAME_PROVENANCED_FILING:'BPA et chiffre d’affaires sans dépôt commun validé',
+   RESEARCH_CLASSIFICATION_ONLY_NO_SIGNAL:'Catégorie seule sans BPA exploitable pour le PEG',
+   INSUFFICIENT_FOUR_YEAR_HISTORY:'Moins de quatre exercices',
+   NONCONTIGUOUS_FISCAL_HISTORY:'Exercices discontinus',
+   GROWTH_CATEGORY_NOT_RESOLVED:'Catégorie indéterminée',
+   debt_to_equity:'Dette sur capitaux propres',stable_eps_years:'Stabilité du BPA',
+   dividend_yield_pct:'Rendement du dividende',consecutive_eps_years:'BPA positifs consécutifs',
+   DEBT_EQUITY_OUTSIDE_0_0_5:'Dette hors de la plage de 0 à 50 % des capitaux propres',
+   STABLE_YEARS_BELOW_4:'Stabilité inférieure à quatre ans',STABLE_YEARS_BELOW_5:'Stabilité inférieure à cinq ans',
+   PEG_ABOVE_1:'PEG supérieur à 1',EPS_GROWTH_OUTSIDE_15_30_PCT:'Croissance du BPA hors de la plage de 15 à 30 %',
+   NONPOSITIVE_REVENUE_GROWTH:'Chiffre d’affaires stable ou en baisse',
+   NONPOSITIVE_DIVIDEND_YIELD:'Rendement du dividende nul ou négatif',
+   NAME_NOT_PROVEN:'Nom non prouvé',COMMON_STOCK_UNPROVEN:'Type de titre non prouvé',DUPLICATE_ISSUER_OR_LISTING:'Doublon',UNSUPPORTED_CALENDAR:'Calendrier inconnu',EVIDENCE_INVALID:'Justificatif absent ou invalide',MARKET_OR_SPLIT_UNRESOLVED:'Cours ou fractionnement à vérifier',NO_MATCHED_EPS_PROFILE:'Profil de BPA incomplet',FUNDAMENTALS_RECEIVED_LATER:'Comptes reçus après la revue',PRICE_BASIS_OR_PERIOD_CHANGED:'Cours ou période modifiés',SESSION_GAP_OR_STALE_PRICE:'Séance manquante ou périmée'};
+  document.getElementById('coverage-gaps').textContent=Object.entries(result.blockers).map(([k,n])=>(labels[k]||k)+' ('+n+')').join(' · ');
+  for(const item of result.observations){
+   const tr=body.insertRow();
+   const reasons=item.missing_metrics.length?item.missing_metrics:item.failed_rules;
+   const why=(item.missing_metrics.length?'Données manquantes · ':'')+reasons.map(k=>labels[k]||k).join(' · ');
+   for(const v of [item.symbol,item.mic,categoryLabels[item.category]||item.category,
+     fmt(item.peg,3),fmt(item.score,3),why||'—',item.price_date,instant(item.market_observed_at),
+     instant(item.facts_observed_at)])textCell(tr,v);
+  }
+  detail.hidden=false;
+ }catch{note.textContent='Lecture des identités complémentaires impossible.';}
+}
+loadCoverage();
+document.getElementById('refresh').addEventListener('click',loadCoverage);
 async function loadStudy(){
  const note=document.getElementById('study-note'),body=document.getElementById('study-rows'),wrap=document.getElementById('study-wrap');
  wrap.hidden=true; body.replaceChildren();

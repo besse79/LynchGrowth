@@ -104,7 +104,7 @@ def review_aliases(rows, *, as_of):
     return results
 
 
-def alias_study(rows, *, as_of):
+def alias_study(rows, *, as_of, explain_scores=False):
     """Report separate sensitivity results, with no ranking or fill contract.
 
     Profile data is optional. It may have been collected after the study session,
@@ -143,6 +143,9 @@ def alias_study(rows, *, as_of):
             if f.get("annual_dividend") is not None:
                 metrics["dividend_yield_pct"] = 100 * f["annual_dividend"] / q["close"]
             policy = score_category(f["category"].lower(), metrics)
+            if explain_scores:
+                result.update(missing_metrics=policy.get("missing_metrics", []),
+                              failed_rules=policy.get("failed_rules", []))
             result.update(peg=valuation["peg"], pe=valuation["pe"], category=f["category"],
                           score=policy["score"], accession=f["eps_acc"], price_day=q["day"],
                           quote_observed_at=q["observed_at"], facts_observed_at=f["observed"],
