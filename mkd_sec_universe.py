@@ -51,7 +51,7 @@ def _ticker_records(payload):
     return result
 
 
-def fetch_sec_ticker_records(user_agent, cache_dir, *, opener=urlopen, now=None):
+def fetch_sec_ticker_records(user_agent, cache_dir, *, opener=urlopen, now=None, refresh=False):
     """Fetch SEC's free issuer map once daily, preserving the SEC contact header."""
     user_agent = validate_user_agent(user_agent)
     cache_dir = Path(cache_dir)
@@ -60,7 +60,7 @@ def fetch_sec_ticker_records(user_agent, cache_dir, *, opener=urlopen, now=None)
     timestamp = time.time() if now is None else float(now)
     payload = None
     cached = False
-    if target.is_file():
+    if not refresh and target.is_file():
         age = timestamp - target.stat().st_mtime
         if 0 <= age <= SEC_TICKERS_CACHE_SECONDS:
             candidate = target.read_bytes()

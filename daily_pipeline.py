@@ -1,5 +1,6 @@
 """Fail-closed daily Lynch research refresh; no account or order writes."""
 from datetime import date, datetime, timedelta, timezone
+from http.client import HTTPException
 from pathlib import Path
 import json
 import os
@@ -32,6 +33,29 @@ def _identity_bound_date(value):
         if instant.tzinfo is None or instant.utcoffset() is None:
             raise ValueError("identity validity timestamp must have a timezone")
         return instant.date()
+
+
+def _mapping_for_scan(user_agent, cache_dir, output_dir, now):
+    """A 24-hour cache may still be from yesterday at today's scheduled scan."""
+    mapping = fetch_sec_ticker_records(user_agent, cache_dir)
+    if not mapping["cached"] or not output_dir:
+        return mapping
+    try:
+        from issuer_job import _inbox, _utc, enabled
+        from research_results import _read
+        directory = Path(output_dir)
+        if (mapping.get("fetched_at") and _utc(mapping["fetched_at"]).date() == now.date()
+                or not enabled(directory)):
+            return mapping
+        manifest = json.loads(_read(_inbox(directory) / "ready.json", 2048))
+        staged = _utc(manifest["received_at"])
+        if staged.date() == now.date() and staged <= now:
+            return fetch_sec_ticker_records(user_agent, cache_dir, refresh=True)
+    except (OSError, HTTPException, ValueError, TypeError, KeyError, AttributeError):
+        # The existing scan may continue with its permitted cache. Its original
+        # timestamp remains intact and the separate review refuses stale maps.
+        pass
+    return mapping
 
 
 def run_daily_scan(universe, *, as_of, sec_user_agent, cache_dir,
@@ -421,7 +445,7 @@ def main(argv=None):
         try:
             user_agent = validate_user_agent(user_agent)
             mkd = fetch_mkd_universe(now, base_url=args.mkd_api_base)
-            sec = fetch_sec_ticker_records(user_agent, args.cache_dir)
+            sec = _mapping_for_scan(user_agent, args.cache_dir, args.output_dir, now)
             overrides = []
             if args.confirmed_universe:
                 try:
