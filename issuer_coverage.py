@@ -82,10 +82,15 @@ def _validate_sources(archive, report, cutoff, *, prepared=False):
 
 def collect(archive, report, *, universe_reader=None, market_reader=None, pause=time.sleep):
     """Read only the corroborated subset of the MKD feed, sequentially."""
-    from mkd_sec_universe import fetch_mkd_universe
-    from mkd_observations import observed_history
     now = datetime.now(timezone.utc)
     rows = _validate_sources(archive, report, now)
+    return collect_rows(rows, now, universe_reader=universe_reader, market_reader=market_reader, pause=pause)
+
+
+def collect_rows(rows, now, *, universe_reader=None, market_reader=None, pause=time.sleep):
+    """Capture a fresh read-only MKD view without creating a synthetic daily scan."""
+    from mkd_sec_universe import fetch_mkd_universe
+    from mkd_observations import observed_history
     universe = (universe_reader or fetch_mkd_universe)(now)
     if (universe.get("paper_eligible") is not False or universe.get("identity_only") is not True
             or _instant(universe["as_of"]) != now):

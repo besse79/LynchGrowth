@@ -338,3 +338,34 @@ availability. The optional 24-month subset is shown separately to avoid
 confusing its selected instruments with the principal universe. Each
 chronological segment starts with 500 EUR and no holdings or inherited
 signals. No exploratory window or segment grants certification.
+
+### Collect fresh evidence before an issuer review
+
+After the daily Trading Factory SEC submissions and Yahoo archives are complete
+and MKD has the previous market close, run the following once between 11:10 and
+15:20 Europe/Paris. Allow time for several hundred serialized requests.
+
+```sh
+python3 -B -m issuer_producer --date "$(date -u +%F)" \
+  --reports "$REPORT_DIR" --evidence "$TRADING_FACTORY_EVENT_ROOT" \
+  --sec-env "$PRIVATE_SEC_ENV"
+```
+
+The event root contains one UTC date folder per collection. A private environment
+file provides SEC_USER_AGENT. The process downloads Nasdaq and the independent
+datasets/s-and-p-500-companies list separately, then the SEC ticker map and
+company facts for corroborated, split-screened listings. SEC requests are
+spaced by at least 600 ms. Redirects and cached local receipts are rejected.
+Raw downloads and receipts remain private in a new issuer-inbox build folder.
+The tool checks SEC submission identities and filing acceptance, archived
+Yahoo event requests and responses, and reconciles the last close with MKD.
+A missing split flag does not certify corporate action coverage. A repository
+list does not establish historical membership.
+
+Only STAGED_FOR_RESEARCH indicates a staged package. A failed build leaves
+the prior manifest in place. Investigate upstream availability before retrying,
+and never reuse a previous day's receipts. A same-day manifest permits a
+refresh of yesterday's ticker cache during the scheduled scan. A failed refresh
+retains the original receipt and the review rejects the stale mapping.
+Only the scheduled review after a successful close may publish the results.
+The producer cannot run the daily scan, alter the ranking or trade.
