@@ -369,3 +369,26 @@ refresh of yesterday's ticker cache during the scheduled scan. A failed refresh
 retains the original receipt and the review rejects the stale mapping.
 Only the scheduled review after a successful close may publish the results.
 The producer cannot run the daily scan, alter the ranking or trade.
+
+### Independent annual and next-session diagnostics
+
+For a private normalized SEC archive, run
+`python3 -B annual_diagnostics.py index.json --sha256 DIGEST --decision YYYY-MM-DD`
+and direct stdout to a private file. The index binds CIKs to compressed
+chunks and SHA-256 digests of the decompressed bytes. Each chunk must contain
+the SEC receipts, submission timeline and normalized GAAP observations.
+The decision date is exclusive for filing and acceptance. A later receipt
+is marked separately. The output is publication sensitivity only.
+
+The latest unamended annual report supports stand-alone profitability,
+leverage and operating cash less PP&E purchases even when the EPS growth
+series is incomplete. Unknown capex stays missing. A corrected or ambiguous
+observation is excluded from the affected metric. These diagnostics do not
+supply any score, fill or trade. Compare coverage by issuer and accession,
+without pooling years or mixing denominators.
+
+The chronological CLI reports `next_session.outcomes` for every PEG
+crossing. The next session may be unavailable, use a different identity or
+filing, rebound above one or maintain the ratio. A last-session signal is
+right-censored. The maintained score distribution is evaluated on the next
+session and does not imply qualification on the crossing date.
