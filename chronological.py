@@ -87,6 +87,8 @@ def backtest(sessions, *, local=True, fractional=False):
     counts = Counter()
     benchmark = Benchmark()
     all_scores, crossing_scores = ScoreAudit(), ScoreAudit()
+    confirmed_scores = ScoreAudit()
+    outcomes = Counter()
     audit_dates = []
     exchanges = set()
     best = None
@@ -134,6 +136,24 @@ def backtest(sessions, *, local=True, fractional=False):
             if current[key]["identity"] != positions[key]["identity"]:
                 raise ValueError("holding identity changed")
             marks[key] = _mark(current[key], day, cutoff, local)
+        # Attribute each crossing exactly once, including right-censored
+        # observations and missing next-session identities. No fill inference.
+        for key, prior in previous.items():
+            if not prior.get("crossing"):
+                continue
+            obs = current.get(key)
+            if obs is None:
+                outcomes["unavailable"] += 1
+            elif obs["identity"] != prior["identity"]:
+                outcomes["identity_changed"] += 1
+            elif obs["accession"] != prior["accession"]:
+                outcomes["filing_changed"] += 1
+            elif obs["peg"] > 1:
+                outcomes["rebound"] += 1
+            else:
+                outcomes["maintained"] += 1
+                confirmed_scores.add(obs["row"]["category"].lower(), obs["policy"],
+                                     profitability=obs["row"].get("profitability"))
         candidates = []
         for key, obs in current.items():
             prior = previous.get(key)
@@ -222,6 +242,9 @@ def backtest(sessions, *, local=True, fractional=False):
                     information_set="LOCAL" if local else "PUBLICATION_SENSITIVITY",
                     fractional=fractional, sessions=len(values), first=str(first_day),
                     last=str(last_day), counts=dict(counts), trades=[], net_return=None)
+    outcomes["right_censored"] = sum(bool(obs.get("crossing")) for obs in previous.values())
+    if sum(outcomes.values()) != counts["crossings"] or outcomes["maintained"] != counts["confirmed_peg"]:
+        raise ValueError("unreconciled crossing outcomes")
     returns = [float(b / a - ONE) for a, b in zip(values, values[1:])]
     volatility = stdev(returns) if len(returns) >= 2 else None
     downside = sqrt(mean(min(r, 0) ** 2 for r in returns)) if returns else None
@@ -231,6 +254,7 @@ def backtest(sessions, *, local=True, fractional=False):
     net_return = float(values[-1] / INITIAL_CASH_EUR - ONE)
     return dict(status="EXPLORATORY",
                 benchmark=benchmark.summary(len(values), net_return),
+                next_session=dict(outcomes=outcomes, maintained_scores=confirmed_scores.summary()),
                 all_scores=all_scores.summary(), crossing_scores=crossing_scores.summary(),
                 information_set="LOCAL" if local else "PUBLICATION_SENSITIVITY",
                 certified=False, paper_eligible=False, fractional=fractional,
