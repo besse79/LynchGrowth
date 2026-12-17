@@ -35,7 +35,7 @@ class Tasks(TestCase):
         p = dict(profile_state="review", eps_acc="a", source_sha256="hash")
         row = dict(missing_metrics=["debt_to_equity", "stable_eps_years"], category="STALWART")
         info = dict(reason="review", latest=dict(accession="a"), category="STALWART")
-        with patch("issuer_tasks.facts", return_value={}), patch(
+        with patch("issuer_tasks.annual_facts", return_value={}), patch("issuer_tasks.facts", return_value={}), patch(
                 "issuer_tasks.lynch_profile", return_value=info), patch(
                 "issuer_tasks.annual_inputs", return_value={"leverage_blocker": {"minimum_ratio": 1}}):
             r = tasks(None, dict(profile=p, quote=dict(day="2026-12-16")), row)
@@ -43,3 +43,20 @@ class Tasks(TestCase):
             self.assertFalse(r["paper_eligible"])
             self.assertNotIn("score", r)
             self.assertNotIn("debt_to_equity", r)
+
+    def test_paid_and_declared_do_not_replace_one_another(self):
+        from issuer_tasks import annual_facts
+        latest = dict(accession="a", currency="USD", provenance_complete=True, eps=1, revenue=42,
+                      period_start="2024-01-01", period_end="2024-12-31", filed="2025-01-06")
+        row = dict(accn="a", form="10-K", filed=latest["filed"], end=latest["period_end"])
+        flow = dict(row, start=latest["period_start"])
+        paid = [dict(flow, val=2), dict(flow, val=9, accn="b")]
+        gaap = {"StockholdersEquity": {"units": {"USD": [dict(row, val=-15)]}},
+                "CommonStockDividendsPerShareCashPaid": {"units": {"USD/shares": paid}},
+                "CommonStockDividendsPerShareDeclared": {"units": {"USD/shares": [dict(flow, val=3)]}}}
+        args = ({"facts": {"us-gaap": gaap}}, dict(latest=latest, annual_history=[latest]))
+        result = annual_facts(*args)
+        self.assertEqual((result["paid_usd_per_share"], result["declared_usd_per_share"]), (2, 3))
+        self.assertEqual(result["leverage_unusable"], "NONPOSITIVE_EQUITY")
+        paid.append(dict(flow, val=4))
+        self.assertNotIn("paid_usd_per_share", annual_facts(*args))
