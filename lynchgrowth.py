@@ -40,6 +40,10 @@ def evaluate(price: float, eps: float, growth_pct: float) -> dict:
     return {"status": "RESEARCH_ONLY", "pe": pe, "peg": peg,
             "screen_pass": peg <= 1, "paper_eligible": False}
 
+class ConflictingAnnualEPS(ValueError):
+    """Two published EPS amounts disagree for the same fiscal period."""
+
+
 def evaluate_history(price, currency, as_of, annual_eps):
     """Use only annual EPS published by the evaluation date; no look-ahead."""
     from datetime import date
@@ -64,7 +68,7 @@ def evaluate_history(price, currency, as_of, annual_eps):
         if isinstance(eps, bool) or not isinstance(eps, (int, float)) or not isfinite(eps):
             raise ValueError("invalid EPS")
         if end in known and known[end] != eps:
-            raise ValueError("conflicting annual EPS")
+            raise ConflictingAnnualEPS("conflicting annual EPS")
         known[end] = eps
     years = sorted(known)
     if len(years) < 4:

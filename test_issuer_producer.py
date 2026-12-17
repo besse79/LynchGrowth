@@ -143,6 +143,19 @@ class ProducerTests(TestCase):
             self.prepare()
         self.assertFalse((self.inbox/"ready.json").exists())
 
+    def test_conflicting_eps_blocks_only_the_issuer_and_keeps_provenance(self):
+        from issuer_sources import sec_annual_eps
+        eps = sec_annual_eps(self.facts, "USD", "2026-12-08")
+        args = (self.facts, self.recent, dict(day="2026-12-09", close=60),
+                123, self.stamp, "a"*64, self.stamp)
+        conflict = dict(eps[-1], eps=eps[-1]["eps"] + 1)
+        with patch("issuer_sources.sec_annual_eps", return_value=[conflict] + eps):
+            self.assertEqual(profile(*args), dict(cik=123, observed=self.stamp, source_sha256="a"*64,
+                                                  profile_state="CONFLICTING_ANNUAL_EPS"))
+        with patch("issuer_sources.evaluate_history", side_effect=ValueError("currency mismatch")):
+            with self.assertRaisesRegex(ValueError, "currency mismatch"):
+                profile(*args)
+
     def test_company_facts_cik_requires_exact_identity(self):
         def read(value, expected=123):
             return profile(dict(self.facts, cik=value), self.recent,
