@@ -158,3 +158,29 @@ class CoverageTests(unittest.TestCase):
             self.assertEqual(read_snapshot(d)["status"], "INVALID")
             with self.assertRaisesRegex(ValueError, "invalid existing"):
                 write_snapshot(d, result)
+
+
+class PrivateMatrix(unittest.TestCase):
+    def test_partition_does_not_change_publication(self):
+        for late in (True, False):
+            data = evidence()
+            sample = data["archive"]["rows"][0]
+            if late:
+                sample["profile"]["observed"] = "2026-12-10T14:00:01Z"
+            rows = {}
+            public = build_coverage(**data, calendar=one_session, private_rows=rows)
+            self.assertEqual(public, build_coverage(**data, calendar=one_session))
+            row = rows[sample["market"]["instrument_id"]]
+            self.assertFalse(row["paper_eligible"])
+            if late:
+                self.assertEqual(row["blocker"], "FUNDAMENTALS_RECEIVED_LATER")
+            else:
+                self.assertEqual(row["peg"], public["observations"][0]["peg"])
+
+    def test_matrix_requires_intact_coverage(self):
+        from issuer_matrix import reconstruct
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "issuer-coverage.json").write_bytes(b"bad\n{}")
+            with self.assertRaisesRegex(ValueError, "coverage digest"):
+                reconstruct(root)

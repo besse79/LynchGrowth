@@ -120,7 +120,7 @@ def collect_rows(rows, now, *, universe_reader=None, market_reader=None, pause=t
     return dict(as_of=now.isoformat(), rows=data)
 
 
-def build_coverage(archive, report, capture, *, calendar=expected_sessions, review_at=None):
+def build_coverage(archive, report, capture, *, calendar=expected_sessions, review_at=None, private_rows=None):
     """Match the exact exclusions without changing original receipt timestamps.
 
     A scheduled review may use evidence prepared before the scan. MKD history
@@ -140,35 +140,44 @@ def build_coverage(archive, report, capture, *, calendar=expected_sessions, revi
     blockers = Counter()
     corroborated = 0
     sessions = set()
+
+    def reject(item, reason):
+        blockers[reason] += 1
+        if private_rows is not None:
+            market = item["market"]
+            private_rows[market["instrument_id"]] = dict(
+                symbol=market.get("symbol"), mic=market.get("mic"),
+                blocker=reason, paper_eligible=False)
+
     for evidence, old, new in zip(proof_rows, base, current, strict=True):
         if old["reason"] != "ALIAS_CORROBORATED_FOR_RESEARCH":
-            blockers[old["reason"]] += 1
+            reject(evidence, old["reason"])
             continue
         if new["reason"] != old["reason"]:
-            blockers[new["reason"]] += 1
+            reject(evidence, new["reason"])
             continue
         key = new["instrument_id"]
         if key in ranked or new["cik"] in issuers:
-            blockers["ALREADY_PRESENT"] += 1
+            reject(evidence, "ALREADY_PRESENT")
             continue
         corroborated += 1
         try:
             if (evidence.get("quote") or {}).get("split_review_clear") is not True:
-                blockers["MARKET_OR_SPLIT_UNRESOLVED"] += 1
+                reject(evidence, "MARKET_OR_SPLIT_UNRESOLVED")
                 continue
             captured = capture["rows"][key]
             failure = _check_market(evidence, captured, cutoff, calendar)
             if failure:
-                blockers[failure] += 1
+                reject(evidence, failure)
                 continue
             mark = captured["history"]["items"][-1]
             sessions.add(mark["date"])
             profile = evidence.get("profile") or {}
             if not profile or profile.get("cik") != new["cik"]:
-                blockers["NO_MATCHED_EPS_PROFILE"] += 1
+                reject(evidence, "NO_MATCHED_EPS_PROFILE")
                 continue
             if _instant(profile["observed"]) > cutoff:
-                blockers["FUNDAMENTALS_RECEIVED_LATER"] += 1
+                reject(evidence, "FUNDAMENTALS_RECEIVED_LATER")
                 continue
             if not profile.get("eps_acc"):
                 reason = profile.get("profile_state")
@@ -176,13 +185,13 @@ def build_coverage(archive, report, capture, *, calendar=expected_sessions, revi
                          "LATEST_EPS_REVENUE_NOT_FROM_SAME_PROVENANCED_FILING",
                          "INSUFFICIENT_FOUR_YEAR_HISTORY", "NONCONTIGUOUS_FISCAL_HISTORY",
                          "GROWTH_CATEGORY_NOT_RESOLVED"}
-                blockers[reason if reason in known else "NO_MATCHED_EPS_PROFILE"] += 1
+                reject(evidence, reason if reason in known else "NO_MATCHED_EPS_PROFILE")
                 continue
             quote = dict(evidence["quote"], close=mark["close"], observed_at=mark["observed_at"])
             result = alias_study([dict(evidence, quote=quote)], as_of=capture["as_of"],
                                  explain_scores=True)["rows"][0]
             if "peg" not in result:
-                blockers[result["blocker"]] += 1
+                reject(evidence, result["blocker"])
                 continue
             observations.append(dict(symbol=result["symbol"], mic=result["mic"], price_date=mark["date"],
                                      market_observed_at=mark["observed_at"], revision=mark["revision"],
@@ -190,8 +199,10 @@ def build_coverage(archive, report, capture, *, calendar=expected_sessions, revi
                                      category=result["category"], score=result["score"],
                                      missing_metrics=result["missing_metrics"],
                                      failed_rules=result["failed_rules"]))
+            if private_rows is not None:
+                private_rows[key] = dict(observations[-1], paper_eligible=False)
         except (ValueError, KeyError, TypeError, ArithmeticError, AttributeError):
-            blockers["EVIDENCE_UNAVAILABLE"] += 1
+            reject(evidence, "EVIDENCE_UNAVAILABLE")
     if len(sessions) > 1:
         raise ValueError("inconsistent market sessions")
     return dict(status="RESEARCH_ONLY", paper_eligible=False, membership_verified=False,
