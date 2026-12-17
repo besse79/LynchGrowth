@@ -123,7 +123,12 @@ def quote(root, market, now, days):
 
 def profile(document, recent, q, cik, observed_at, digest, submission_at):
     """Match the actual SEC acceptance of every filing used by the profile."""
-    if document["cik"] != cik or type(cik) is not int:
+    # Company Facts can encode the same unpadded CIK as a decimal string.
+    # Never coerce floats, booleans, padded strings or a different issuer.
+    reported = document.get("cik")
+    if (type(cik) is not int or not 1 <= cik < 10**10
+            or not ((type(reported) is int and reported == cik)
+                    or (type(reported) is str and reported == str(cik)))):
         raise ValueError("SEC company facts identity conflict")
     day = date.fromisoformat(q["day"])
     cutoff = (day - timedelta(days=1)).isoformat()
