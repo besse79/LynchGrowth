@@ -1,0 +1,63 @@
+"""Private triage from pinned same-day SEC facts. Never feed scores or orders."""
+from datetime import timedelta
+import gzip
+import json
+from category_inputs import annual_inputs
+from issuer_job import _digest, _read, _utc
+from research import lynch_profile
+from sec_download import SEC_URL
+
+
+def facts(inbox, profile):
+    cik = profile["cik"]
+    if type(cik) is not int or not 0 < cik < 10**10:
+        raise ValueError("invalid CIK")
+    day = _utc(profile["observed"]).date().isoformat()
+    for folder in sorted(inbox.glob("build-" + day + "-*")) + [inbox / ("complement-" + day)]:
+        path = folder / str(cik)
+        if folder.is_symlink() or not path.with_suffix(".receipt").exists():
+            continue
+        receipt = json.loads(_read(path.with_suffix(".receipt"), 2048))
+        if receipt != dict(url=SEC_URL.format(cik=cik), observed_at=profile["observed"],
+                           sha256=profile["source_sha256"]):
+            continue
+        source = path.with_suffix(".gz")
+        if source.is_symlink():
+            raise ValueError("linked SEC file")
+        with gzip.open(source, "rb") as stream:
+            raw = stream.read(32000001)
+        if len(raw) > 32000000 or _digest(raw) != profile["source_sha256"]:
+            raise ValueError("invalid SEC file")
+        doc = json.loads(raw)
+        if str(doc.get("cik")) not in (str(cik), f"{cik:010d}"):
+            raise ValueError("unmatched issuer")
+        return doc
+    raise ValueError("missing receipt")
+
+
+def tasks(inbox, evidence, row):
+    missing = row.get("missing_metrics") or []
+    if not missing and row.get("blocker") != "RESEARCH_CLASSIFICATION_ONLY_NO_SIGNAL":
+        return None
+    p = evidence["profile"]
+    doc = facts(inbox, p)
+    cutoff = _utc(evidence["quote"]["day"] + "T00:00:00Z").date() - timedelta(days=1)
+    info = lynch_profile(doc, "USD", cutoff.isoformat())
+    if (info["reason"] != p["profile_state"] or
+            (missing and (info["latest"]["accession"] != p["eps_acc"]
+                          or info["category"] != row["category"]))):
+        raise ValueError("profile drift")
+    result = dict(category=info["category"], digest=p["source_sha256"],
+                  tasks=[], paper_eligible=False)
+    if "debt_to_equity" in missing:
+        bound = annual_inputs(info, doc, "USD").get("leverage_blocker")
+        if bound:
+            result.update(debt_floor=bound)
+            result["tasks"].append("DISCLOSED_COMPONENT_ABOVE_LIMIT")
+        else:
+            result["tasks"].append("VERIFY_TOTAL_DEBT_AND_EQUITY")
+    if "dividend_yield_pct" in missing:
+        result["tasks"].append("VERIFY_ANNUAL_DISTRIBUTION")
+    if "stable_eps_years" in missing:
+        result["tasks"].append("VERIFY_CONTIGUOUS_EPS_FILINGS")
+    return result

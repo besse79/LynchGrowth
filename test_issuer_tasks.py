@@ -1,0 +1,45 @@
+import gzip
+from hashlib import sha256
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+from issuer_tasks import facts, tasks
+from sec_download import SEC_URL
+
+
+class Tasks(TestCase):
+    def test_receipt_digest_and_identity(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            d = root / "build-2026-12-17-sample"
+            d.mkdir()
+            p = dict(cik=1, observed="2026-12-17T13:00:00Z")
+            for cik in ("0000000001", 2):
+                raw = json.dumps(dict(cik=cik)).encode()
+                p["source_sha256"] = sha256(raw).hexdigest()
+                (d / "1.receipt").write_text(json.dumps(dict(
+                    url=SEC_URL.format(cik=1), observed_at=p["observed"], sha256=p["source_sha256"])))
+                (d / "1.gz").write_bytes(gzip.compress(raw))
+                if cik == 2:
+                    with self.assertRaises(ValueError):
+                        facts(root, p)
+                else:
+                    self.assertEqual(facts(root, p)["cik"], cik)
+                (d / "1.gz").write_bytes(gzip.compress(raw + b" "))
+                with self.assertRaises(ValueError):
+                    facts(root, p)
+
+    def test_floor_is_not_a_leverage_estimate(self):
+        p = dict(profile_state="review", eps_acc="a", source_sha256="hash")
+        row = dict(missing_metrics=["debt_to_equity", "stable_eps_years"], category="STALWART")
+        info = dict(reason="review", latest=dict(accession="a"), category="STALWART")
+        with patch("issuer_tasks.facts", return_value={}), patch(
+                "issuer_tasks.lynch_profile", return_value=info), patch(
+                "issuer_tasks.annual_inputs", return_value={"leverage_blocker": {"minimum_ratio": 1}}):
+            r = tasks(None, dict(profile=p, quote=dict(day="2026-12-16")), row)
+            self.assertEqual(r["tasks"], ["DISCLOSED_COMPONENT_ABOVE_LIMIT", "VERIFY_CONTIGUOUS_EPS_FILINGS"])
+            self.assertFalse(r["paper_eligible"])
+            self.assertNotIn("score", r)
+            self.assertNotIn("debt_to_equity", r)
