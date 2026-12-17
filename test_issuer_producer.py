@@ -162,7 +162,8 @@ class ProducerTests(TestCase):
                            dict(day="2026-12-09", close=60), expected,
                            self.stamp, "a"*64, self.stamp)
         self.assertEqual(read("123"), read(123))
-        for value in (None, "0123", "123 ", "１２３", "+123", 123.0, 124, "124"):
+        self.assertEqual(read("0000000123"), read(123))
+        for value in (None, "0123", "0000000124", "00000000123", "000000012 ", "123 ", "１２３", "+123", 123.0, 124, "124"):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "identity conflict"):
                 read(value)
         for value, expected in ((True, 1), (0, 0), (123, "123"), ("10000000000", 10**10)):
