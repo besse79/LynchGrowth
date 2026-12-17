@@ -26,6 +26,15 @@ def reconstruct(directory):
             or _digest(_read(_inbox(directory) / "ready.json", 2048)) != sources["manifest"]
             or _read(path, 2_000_000) != original):
         raise ValueError("coverage changed")
+    from issuer_tasks import tasks
+    for evidence in package["archive"]["rows"]:
+        row = rows[evidence["market"]["instrument_id"]]
+        try:
+            review = tasks(_inbox(directory), evidence, row)
+        except (ValueError, KeyError, TypeError, OSError, EOFError, ArithmeticError):
+            review = dict(tasks=["VERIFY_SOURCE"], paper_eligible=False)
+        if review:
+            row["review"] = review
     return dict(paper_eligible=False, as_of=saved["as_of"], digest=digest.decode(),
                 sources=sources, rows=rows)
 
