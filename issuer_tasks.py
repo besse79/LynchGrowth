@@ -2,6 +2,7 @@
 from datetime import timedelta
 import gzip
 import json
+from math import isfinite
 from category_inputs import annual_inputs
 from issuer_job import _digest, _read, _utc
 from research import lynch_profile
@@ -49,6 +50,7 @@ def tasks(inbox, evidence, row):
         raise ValueError("profile drift")
     result = dict(category=info["category"], digest=p["source_sha256"],
                   tasks=[], paper_eligible=False)
+    result["annual_facts"] = annual_facts(doc, info)
     if "debt_to_equity" in missing:
         bound = annual_inputs(info, doc, "USD").get("leverage_blocker")
         if bound:
@@ -61,3 +63,31 @@ def tasks(inbox, evidence, row):
     if "stable_eps_years" in missing:
         result["tasks"].append("VERIFY_CONTIGUOUS_EPS_FILINGS")
     return result
+
+
+def annual_facts(doc, info):
+    """Report separate concepts from the selected filing, never a proxy score input."""
+    last = info["latest"]
+    if last["currency"] != "USD" or last["provenance_complete"] is not True:
+        raise ValueError("unverified annual context")
+    gaap = doc["facts"]["us-gaap"]
+    out = dict(period_start=last["period_start"], period_end=last["period_end"],
+               accession=last["accession"], filed=last["filed"],
+               diluted_eps_usd=last["eps"], revenue_usd=last["revenue"],
+               matched_periods=len(info["annual_history"]), paper_eligible=False)
+    for name, tag, unit in (
+        ("paid_usd_per_share", "CommonStockDividendsPerShareCashPaid", "USD/shares"),
+        ("declared_usd_per_share", "CommonStockDividendsPerShareDeclared", "USD/shares"),
+        ("equity_usd", "StockholdersEquity", "USD"),
+    ):
+        start = None if unit == "USD" else last["period_start"]
+        values = [r.get("val") for r in gaap.get(tag, {}).get("units", {}).get(unit, [])
+                  if r.get("accn") == last["accession"] and r.get("filed") == last["filed"]
+                  and r.get("form") in ("10-K", "10-K/A") and r.get("start") == start
+                  and r.get("end") == last["period_end"]]
+        if values and all(type(v) in (float, int) and isfinite(v) and v == values[0]
+                          and (unit == "USD" or v >= 0) for v in values):
+            out[name] = values[0]
+    if "equity_usd" in out and out["equity_usd"] <= 0:
+        out["leverage_unusable"] = "NONPOSITIVE_EQUITY"
+    return out
