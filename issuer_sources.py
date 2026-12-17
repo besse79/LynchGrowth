@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from category_inputs import annual_inputs
 from issuer_job import _utc
-from lynchgrowth import evaluate_history
+from lynchgrowth import ConflictingAnnualEPS, evaluate_history
 from research import lynch_profile, sec_annual_eps
 from research_results import _read
 
@@ -165,7 +165,10 @@ def profile(document, recent, q, cik, observed_at, digest, submission_at):
     # Only use a consecutive tail whose actual acceptance was corroborated.
     history = description["annual_history"][-len(verified):]
     extra = annual_inputs(dict(description, annual_history=history), document, "USD")
-    valuation = evaluate_history(q["close"], "USD", q["day"], eps)
+    try:
+        valuation = evaluate_history(q["close"], "USD", q["day"], eps)
+    except ConflictingAnnualEPS:
+        return dict(result, profile_state="CONFLICTING_ANNUAL_EPS")
     if valuation.get("peg") is None:
         return result
     latest = description["latest"]
