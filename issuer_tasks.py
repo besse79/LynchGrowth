@@ -51,6 +51,8 @@ def tasks(inbox, evidence, row):
     result = dict(category=info["category"], digest=p["source_sha256"],
                   tasks=[], paper_eligible=False)
     result["annual_facts"] = annual_facts(doc, info)
+    if missing and "peg" in row:
+        result["qualification_bound"] = qualification_bound(row, p)
     if "debt_to_equity" in missing:
         bound = annual_inputs(info, doc, "USD").get("leverage_blocker")
         if bound:
@@ -91,3 +93,32 @@ def annual_facts(doc, info):
     if "equity_usd" in out and out["equity_usd"] <= 0:
         out["leverage_unusable"] = "NONPOSITIVE_EQUITY"
     return out
+
+
+def qualification_bound(row, profile):
+    """Upper bound conditional on unchanged PEG and category, never an actual score.
+
+    Only the undisclosed component weights are bounded. Failure of an additional
+    category rule can remove a candidate, never increase this upper bound.
+    """
+    from lynch_strategy import CATEGORY_THRESHOLD
+    from math import ceil
+
+    category = row["category"]
+    peg = row["peg"]
+    if type(peg) not in (int, float) or not isfinite(peg) or peg <= 0:
+        raise ValueError("invalid PEG")
+    if category not in ("FAST_GROWER", "SLOW_GROWER", "STALWART"):
+        raise ValueError("unsupported category")
+    peg_ceiling = 60 * max(0, 1 - peg / (1 if category == "FAST_GROWER" else 2))
+    other_ceiling = 40
+    stable = profile.get("stability")
+    if category == "STALWART" and stable is not None:
+        if type(stable) is not int or stable < 0:
+            raise ValueError("invalid stability")
+        # At most 20 leverage points. Stability is already observed.
+        other_ceiling = 20 + 2 * min(stable, 10)
+    # Round upwards so displayed limits never understate achievable points.
+    ceiling = ceil((peg_ceiling + other_ceiling) * 10000) / 10000
+    return dict(ceiling=ceiling, threshold=CATEGORY_THRESHOLD,
+                below_threshold=ceiling < CATEGORY_THRESHOLD, paper_eligible=False)

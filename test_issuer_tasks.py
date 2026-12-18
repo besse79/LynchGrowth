@@ -60,3 +60,33 @@ class Tasks(TestCase):
         self.assertEqual(result["leverage_unusable"], "NONPOSITIVE_EQUITY")
         paid.append(dict(flow, val=4))
         self.assertNotIn("paid_usd_per_share", annual_facts(*args))
+
+
+class IncompleteEvidence(TestCase):
+    def test_ceiling_includes_boundary_without_promoting(self):
+        from issuer_tasks import qualification_bound
+        row = dict(category="STALWART", peg=1)
+        result = qualification_bound(row, {})
+        self.assertEqual(result["ceiling"], 70)
+        self.assertFalse(result["below_threshold"])
+        self.assertFalse(result["paper_eligible"])
+        self.assertNotIn("score", result)
+        self.assertEqual(qualification_bound(row, dict(stability=6))["ceiling"], 62)
+        for peg in (False, 0, float("nan")):
+            with self.assertRaises(ValueError):
+                qualification_bound(dict(row, peg=peg), {})
+
+    def test_upper_bound_covers_all_three_scoring_formulas(self):
+        from issuer_tasks import qualification_bound
+        from lynch_strategy import score_category
+        for category, growth in (("fast_grower", 30), ("slow_grower", 5), ("stalwart", 10)):
+            for peg in (0.25, 0.9, 1):
+                for stable in (5, 8, 10):
+                    inputs = dict(peg=peg, eps_growth_pct=growth, stable_eps_years=stable,
+                                  debt_to_equity=0, consecutive_eps_years=5, dividend_yield_pct=10,
+                                  revenue_growth_pct=1)
+                    policy = score_category(category, inputs)
+                    bound = qualification_bound(dict(category=category.upper(), peg=peg),
+                                                dict(stability=stable))
+                    self.assertLessEqual(policy["score"], bound["ceiling"])
+                    self.assertEqual(bound["threshold"], policy["threshold"])
