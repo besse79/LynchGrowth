@@ -36,21 +36,23 @@ def facts(inbox, profile):
     raise ValueError("missing receipt")
 
 
-def tasks(inbox, evidence, row):
+def tasks(inbox, evidence, row, mark=None):
     missing = row.get("missing_metrics") or []
-    if not missing and row.get("blocker") != "RESEARCH_CLASSIFICATION_ONLY_NO_SIGNAL":
+    if mark is None and not missing and row.get("blocker") != "RESEARCH_CLASSIFICATION_ONLY_NO_SIGNAL":
         return None
     p = evidence["profile"]
     doc = facts(inbox, p)
     cutoff = _utc(evidence["quote"]["day"] + "T00:00:00Z").date() - timedelta(days=1)
     info = lynch_profile(doc, "USD", cutoff.isoformat())
     if (info["reason"] != p["profile_state"] or
-            (missing and (info["latest"]["accession"] != p["eps_acc"]
+            ((missing or mark is not None) and (info["latest"]["accession"] != p["eps_acc"]
                           or info["category"] != row["category"]))):
         raise ValueError("profile drift")
     result = dict(category=info["category"], digest=p["source_sha256"],
                   tasks=[], paper_eligible=False)
     result["annual_facts"] = annual_facts(doc, info)
+    if mark is not None:
+        result["valuation"] = audit_valuation(p, info, row, mark)
     if missing and "peg" in row:
         result["qualification_bound"] = qualification_bound(row, p)
     if "debt_to_equity" in missing:
@@ -122,3 +124,39 @@ def qualification_bound(row, profile):
     ceiling = ceil((peg_ceiling + other_ceiling) * 10000) / 10000
     return dict(ceiling=ceiling, threshold=CATEGORY_THRESHOLD,
                 below_threshold=ceiling < CATEGORY_THRESHOLD, paper_eligible=False)
+
+
+def audit_valuation(profile, info, row, mark):
+    """Check the published research score against the exact captured price and annual series."""
+    from math import isclose
+    from lynch_strategy import score_category
+    from lynchgrowth import evaluate, three_year_cagr
+
+    years = info["annual_history"][-4:]
+    if (len(years) != 4 or years[-1] != info["latest"]
+            or years[-1]["eps"] != profile["eps"]
+            or mark["date"] != row["price_date"] or mark["revision"] != row["revision"]
+            or mark["observed_at"] != row["market_observed_at"]
+            or mark["currency"] != "USD"):
+        raise ValueError("unmatched valuation context")
+    start, end = years[0], years[-1]
+    growth = 100 * three_year_cagr(start["eps"], end["eps"])
+    sales = 100 * three_year_cagr(start["revenue"], end["revenue"])
+    v = evaluate(mark["close"], end["eps"], growth)
+    if not all(isclose(a, b, rel_tol=1e-12) for a, b in (
+            (growth, profile["eps_growth"]), (sales, profile["sales_growth"]), (v["peg"], row["peg"]))):
+        raise ValueError("inconsistent growth or PEG")
+    metrics = dict(peg=v["peg"], eps_growth_pct=growth, revenue_growth_pct=sales,
+                   debt_to_equity=profile.get("leverage"), stable_eps_years=profile.get("stability"),
+                   consecutive_eps_years=profile.get("consecutive_eps_years"))
+    if profile.get("annual_dividend") is not None:
+        metrics["dividend_yield_pct"] = 100 * profile["annual_dividend"] / mark["close"]
+    policy = score_category(info["category"].lower(), metrics)
+    if (policy["score"] != row["score"] or any(
+            policy.get(k, []) != row[k] for k in ("failed_rules", "missing_metrics"))):
+        raise ValueError("category drift")
+    return dict(close_usd=mark["close"], pe=v["pe"], metrics=metrics,
+                components=policy["components"], threshold=policy["threshold"],
+                periods=[dict(end=y["period_end"], accession=y["accession"],
+                              diluted_eps_usd=y["eps"], revenue_usd=y["revenue"]) for y in years],
+                paper_eligible=False)

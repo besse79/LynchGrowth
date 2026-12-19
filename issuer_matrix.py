@@ -30,11 +30,20 @@ def reconstruct(directory):
     for evidence in package["archive"]["rows"]:
         row = rows[evidence["market"]["instrument_id"]]
         try:
-            review = tasks(_inbox(directory), evidence, row)
+            mark = None
+            if "peg" in row:
+                key = evidence["market"]["instrument_id"]
+                mark = package["capture"]["rows"][key]["history"]["items"][-1]
+            review = tasks(_inbox(directory), evidence, row, mark)
         except (ValueError, KeyError, TypeError, OSError, EOFError, ArithmeticError):
             review = dict(tasks=["VERIFY_SOURCE"], paper_eligible=False)
         if review:
             row["review"] = review
+    if (_read(path, 2_000_000) != original
+            or _digest(_read(directory / "latest.json", LIMIT)) != sources["report"]
+            or _digest(_read(directory / "forward.json", LIMIT)) != sources["close"]
+            or _digest(_read(_inbox(directory) / "ready.json", 2048)) != sources["manifest"]):
+        raise ValueError("coverage changed during annual checks")
     return dict(paper_eligible=False, as_of=saved["as_of"], digest=digest.decode(),
                 sources=sources, rows=rows)
 
