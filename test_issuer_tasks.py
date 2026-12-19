@@ -90,3 +90,24 @@ class IncompleteEvidence(TestCase):
                                                 dict(stability=stable))
                     self.assertLessEqual(policy["score"], bound["ceiling"])
                     self.assertEqual(bound["threshold"], policy["threshold"])
+
+
+class ValuationEvidence(TestCase):
+    def test_exact_close_and_growth_binding(self):
+        from issuer_tasks import audit_valuation
+        years = [dict(period_end=str(2020+i)+"-12-31", accession=str(i),
+                      eps=v, revenue=100*v) for i,v in enumerate((1, 1.2, 1.44, 1.728))]
+        profile = dict(eps=1.728, eps_growth=20, sales_growth=20, stability=6)
+        info = dict(annual_history=years, latest=years[-1], category="FAST_GROWER")
+        mark = dict(close=17.28, currency="USD", revision=2, date="2024-06-07", observed_at="2024-06-08")
+        row = dict(price_date=mark["date"], market_observed_at=mark["observed_at"], revision=2,
+                   score=58.3333, peg=0.5, failed_rules=[], missing_metrics=[])
+        result = audit_valuation(profile, info, row, mark)
+        self.assertAlmostEqual(result["pe"], 10)
+        self.assertEqual(round(sum(result["components"].values()), 4), row["score"])
+        self.assertFalse(result["paper_eligible"])
+        for drift in (dict(revision=1), dict(currency="EUR"), dict(close=17.29)):
+            with self.assertRaises(ValueError):
+                audit_valuation(profile, info, row, mark | drift)
+        with self.assertRaises(ValueError):
+            audit_valuation(profile, info, row | {"score": 70}, mark)
