@@ -182,6 +182,48 @@ def _source(folder, name, url, now):
     return raw, receipt
 
 
+# Reviewed quarterly declarations (record date, form, cents per common share).
+# The annual report confirms the Q4 increase. Do not mix payment dates into this series.
+VLTO_2025 = (
+    ("03-31", "10-Q", 11, "VLTO2025-04-30", "000196768025000067/vlto-20250404.htm",
+     "26260958e83e94308584a02a046b7c20568d52718d6e67db37e2b0844601b7f7"),
+    ("06-30", "10-Q", 11, "VLTO2025-07-28", "000196768025000125/vlto-20250704.htm",
+     "5026114b63589b0b9ca540db7a16e991df083be13826bace0e14738d09deaebc"),
+    ("09-30", "10-Q", 11, "VLTO2025-10-29", "000196768025000136/vlto-20251003.htm",
+     "ed3bbbc334d47020b19c52ee0beecf823367b2dcb1cf86b782c6d64ab6ffa62d"),
+    ("12-31", "10-K", 13, "VLTO", "000196768026000011/vlto-20251231.htm",
+     "bf86045353325da3e422ac4ed5d386ac9bcc569744fc807fd9a4e571db04726c"),
+)
+
+
+def veralto_declarations(folder, doc, annual, now):
+    if (int(doc["cik"]) != 1967680 or annual["accession"] != "0001967680-26-000011"
+            or annual["period_start"] != "2025-01-01" or annual["period_end"] != "2025-12-31"
+            or annual["filed"] != "2026-02-20"):
+        return None
+    gaap = doc["facts"]["us-gaap"]
+    for concept in ("Declared", "CashPaid"):
+        units = gaap.get("CommonStockDividendsPerShare" + concept, {}).get("units", {})
+        rows = [r for r in units.get("USD/shares", []) if r.get("accn") == annual["accession"]]
+        if concept == "CashPaid":
+            if rows:
+                return None
+        elif not rows or any(
+                (r.get("start"), r.get("end"), r.get("form"), r.get("filed"), r.get("val"))
+                != ("2025-10-01", "2025-12-31", "10-K", annual["filed"], .13) for r in rows):
+            return None
+    quarters = []
+    for day, form, cents, name, path, digest in VLTO_2025:
+        url = "https://www.sec.gov/Archives/edgar/data/1967680/" + path
+        _, receipt = _source(folder, name+".html", url, now)
+        filed = annual["filed"] if form == "10-K" else name[4:]
+        if receipt["sha"] != digest or str(_utc(receipt["seen"]).date()) < filed:
+            raise ValueError("unverified declaration")
+        quarters.append(dict(record_date="2025-"+day, form=form, cents=cents, receipt=receipt))
+    return dict(concepts=["Declared"], annual_usd=sum(q["cents"] for q in quarters)/100,
+                quarters=quarters)
+
+
 def debt(folder, symbol, doc, annual, now):
     cik, acc, file, digest, amount, tag, required = NOTES[symbol]
     if (int(doc["cik"]) != cik or annual["accession"] != acc or annual.get("equity_usd", 0) <= 0):
@@ -262,6 +304,8 @@ def enrich(row, doc, folder, now):
             raise ValueError("metric already present")
         if key == "dividend_yield_pct":
             r = quarterly_distribution(doc, annual)
+            if not r and symbol == "VLTO":
+                r = veralto_declarations(folder, doc, annual, now)
             if r:
                 metrics[key] = 100*r["annual_usd"]/valuation["close_usd"]
                 evidence[key] = r
