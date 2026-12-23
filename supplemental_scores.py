@@ -64,6 +64,112 @@ NOTES = {
             "0436d1539057fe571e69ce37dea095126498f7bf25cdbce4a0ad3d227c179294",
             498_900_000 + 742_100_000 + 744_600_000 + 744_600_000 + 692_100_000,
             "ShortTermBorrowings", 0),
+    # Balance sheet combines short debt and maturities. LongTermDebt excludes both.
+    "DRI": (940944, "0000940944-26-000025", "dri-20260531.htm",
+            "3f9d8c62cff5554b6b441219def3b759b86c60cfb660f57034977080d5051e34",
+            2_331_300_000, None, None),
+    # No paper or facility borrowings. Notes net of costs, discount and hedge.
+    "ZTS": (1555280, "0001555280-26-000011", "zts-20251231.htm",
+            "c31e2812e0837071f4b50184de45a2a1220faccdba7e1d49f123cc69ec774ce8",
+            9_042_000_000, None, None),
+    # Principal 8,074 less unamortized costs and discounts 61.
+    "GD": (40533, "0000040533-26-000006", "gd-20251231.htm",
+            "0a280c4eb88997f478a754d3f6e5cae21b51a5ad8e7379ce6cf0c11dcc839b07",
+            8_013_000_000, None, None),
+    # Debt table, carrying column incl. commercial paper, not fair value.
+    "GWW": (277135, "0000277135-26-000011", "gww-20251231.htm",
+            "d703d227b0dbd84ee826057b81d6e694714ad90cd67ddf9c9e06d0c3c63c8c7f",
+            2_488_000_000, None, None),
+    # Five senior notes, net costs. Undrawn revolver at close.
+    "ROST": (745732, "0000745732-26-000006", "rost-20260131.htm",
+            "4b5df9334b2cdf58f9c8879ce5b7553601894f67841f501774d5bda84274bbe5",
+            1_517_606_000, None, None),
+    # Debt table includes other borrowings and treasury lock.
+    "SNPS": (883241, "0000883241-25-000028", "snps-20251031.htm",
+            "56f016005c49be4be0c8985507b2dd9a2f9c13afbc51531d914896057c0f29a9",
+            13_484_515_000, None, None),
+    # Debt due within and after one year. No paper, revolver or bridge draw.
+    "CTAS": (723254, "0000723254-26-000028", "ctas-20260531.htm",
+            "9531f2ead725646a6ea10c4ba76cbfd5216f0713c1565622739bf50e81e9e8a6",
+            2_428_073_000, None, None),
+    # Total debt includes trade receivable facility.
+    "MLM": (916076, "0001193125-26-059193", "mlm-20251231.htm",
+            "39c7f4e77c504a71b050a51f45de86d24dd3477a6438212b1f3f1beea1f110b3",
+            5_323_000_000, None, None),
+    # Total debt carrying value, including maturities, not fair value.
+    "CMI": (26172, "0000026172-26-000009", "cmi-20251231.htm",
+            "5b405beb9224a616036c115897635c82b07bfd616963077261ef5710b6b5713a",
+            7_552_000_000, None, None),
+    # Consolidated total debt. No credit facility borrowings.
+    "HST": (1070750, "0001070750-26-000054", "hst-20251231.htm",
+            "4fa88e52bd169cd5a7a9d3e16ed5636d32b0eb0ec01a5b6002d68e6d458a65da",
+            5_077_000_000, None, None),
+    # Liquidity table, total debt including current portion.
+    "GLW": (24741, "0000024741-26-000124", "glw-20251231.htm",
+            "0fcce71fea3896602709140bef72a0b16fc86c2f830b81924df67ab032a712f1",
+            8_434_000_000, None, None),
+    # Total debt including current portion.
+    "WM": (823768, "0001104659-26-012049", "wm-20251231x10k.htm",
+            "7be47f06c633e79df54ece61396cc5924d9bf437c6736b21f39030790b66bff7",
+            22_907_000_000, None, None),
+    # Capitalization table reconciles short borrowings and long debt.
+    "RTX": (101829, "0000101829-26-000006", "rtx-20251231.htm",
+            "1a13a6344cbdea55df573a49327dbea23c36761ad81fb176e1bb1fdff5eaca8d",
+            37_904_000_000, None, None),
+}
+
+# Only for pinned notes whose scope was checked individually.
+COMPONENTS = {
+    "DRI": {
+        "LongTermDebtCurrent": 693_600_000,
+        "LongTermDebt": 1_637_700_000,
+    },
+    "ZTS": {
+        "LongTermDebtCurrent": 0,
+        "LongTermDebtNoncurrent": 9_042_000_000,
+    },
+    "GD": {
+        "DebtCurrent": 1_006_000_000,
+        "LongTermDebtNoncurrent": 7_007_000_000,
+    },
+    "GWW": {
+        "LongTermDebtCurrent": 126_000_000,
+        "LongTermDebtNoncurrent": 2_362_000_000,
+    },
+    "ROST": {
+        "LongTermDebtCurrent": 499_743_000,
+        "LongTermDebtNoncurrent": 1_017_863_000,
+    },
+    "SNPS": {
+        "LongTermDebtCurrent": 22_117_000,
+        "LongTermDebtNoncurrent": 13_462_398_000,
+    },
+    "CTAS": {
+        "LongTermDebtCurrent": 998_987_000,
+        "LongTermDebtNoncurrent": 1_429_086_000,
+    },
+    "MLM": {
+        "LongTermDebtCurrent": 30_000_000,
+        "LongTermDebtNoncurrent": 5_293_000_000,
+    },
+    "CMI": {
+        "DebtInstrumentCarryingAmount": 7_552_000_000,
+    },
+    "HST": {
+        "DebtAndCapitalLeaseObligations": 5_077_000_000,
+    },
+    "GLW": {
+        "DebtCurrent": 804_000_000,
+        "LongTermDebtAndCapitalLeaseObligations": 7_630_000_000,
+    },
+    "WM": {
+        "DebtCurrent": 711_000_000,
+        "LongTermDebtAndCapitalLeaseObligations": 22_196_000_000,
+    },
+    "RTX": {
+        "ShortTermBorrowings": 204_000_000,
+        "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities": 37_700_000_000,
+    },
 }
 
 
@@ -84,13 +190,18 @@ def debt(folder, symbol, doc, annual, now):
     _, receipt = _source(folder, symbol+".html", url, now)
     if receipt["sha"] != digest or _utc(receipt["seen"]).date() < date.fromisoformat(annual["filed"]):
         raise ValueError("unreviewed note")
-    if tag:
-        rows = doc["facts"]["us-gaap"][tag]["units"]["USD"]
+    components = COMPONENTS.get(symbol)
+    if components and sum(components.values()) != amount:
+        raise ValueError("unbalanced filing")
+    checks = components or ({tag: required} if tag else {})
+    for concept, expected in checks.items():
+        rows = doc["facts"]["us-gaap"].get(concept, {}).get("units", {}).get("USD", [])
         values = [r["val"] for r in rows if r.get("accn") == acc and r.get("end") == annual["period_end"]
                   and r.get("filed") == annual["filed"] and not r.get("start") and r.get("form") == "10-K"]
-        if not values or any(type(v) not in (int, float) or v != required for v in values):
+        if not values or any(type(v) not in (int, float) or v != expected for v in values):
             raise ValueError("inconsistent debt note")
-    return dict(usd=amount, receipt=receipt, equity_usd=annual["equity_usd"])
+    return dict(usd=amount, receipt=receipt, equity_usd=annual["equity_usd"],
+                **({"components_usd": components} if components else {}))
 
 
 def stability(folder, doc, price_day, now):
