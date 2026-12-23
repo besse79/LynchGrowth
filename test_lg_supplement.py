@@ -9,6 +9,31 @@ from supplemental_scores import quarterly_distribution, debt
 
 
 class Supplements(unittest.TestCase):
+    def test_pinned_declarations(self):
+        from unittest.mock import patch
+        from supplemental_scores import VLTO_2025, veralto_declarations
+
+        self.doc["cik"] = 1967680
+        self.annual.update(accession="0001967680-26-000011", filed="2026-02-20")
+        self.rows[:] = [dict(self.rows[-1], accn=self.annual["accession"],
+                            filed=self.annual["filed"], val=.13)]
+        args = Path("."), self.doc, self.annual, datetime(2026, 4, 1, tzinfo=timezone.utc)
+        receipts = [(b"", dict(sha=r[-1], seen="2026-03-01T10:00:00+00:00")) for r in VLTO_2025]
+        with patch("supplemental_scores._source", side_effect=receipts):
+            result = veralto_declarations(*args)
+            self.assertEqual(result["annual_usd"], .46)
+            self.assertEqual([q["cents"] for q in result["quarters"]], [11, 11, 11, 13])
+        with patch("supplemental_scores._source", side_effect=receipts[::-1]):
+            with self.assertRaises(ValueError):
+                veralto_declarations(*args)
+        self.gaap["CommonStockDividendsPerShareCashPaid"] = {"units": {"USD/shares": self.rows}}
+        self.assertIsNone(veralto_declarations(*args))
+        self.gaap.pop("CommonStockDividendsPerShareCashPaid")
+        self.rows[0]["val"] = .11
+        self.assertIsNone(veralto_declarations(*args))
+        self.rows.clear()
+        self.assertIsNone(veralto_declarations(*args))
+
     def test_pinned_debt_components(self):
         from unittest.mock import patch
         from supplemental_scores import COMPONENTS, NOTES
