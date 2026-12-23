@@ -9,6 +9,35 @@ from supplemental_scores import quarterly_distribution, debt
 
 
 class Supplements(unittest.TestCase):
+    def test_pinned_debt_components(self):
+        from unittest.mock import patch
+        from supplemental_scores import COMPONENTS, NOTES
+
+        for symbol, components in COMPONENTS.items():
+            cik, acc, _, digest, amount, _, _ = NOTES[symbol]
+            annual = dict(self.annual, accession=acc, equity_usd=1)
+            doc = dict(self.doc, cik=cik)
+            self.gaap.clear()
+            for concept, value in components.items():
+                row = dict(accn=acc, filed=annual["filed"], end=annual["period_end"],
+                           form="10-K", val=value)
+                self.gaap[concept] = {"units": {"USD": [row]}}
+            receipt = dict(sha=digest, seen="2026-03-02T10:00:00+00:00")
+            with self.subTest(symbol=symbol), patch("supplemental_scores._source",
+                                                    return_value=(b"", receipt)):
+                args = Path("."), symbol, doc, annual, datetime(2026, 4, 1, tzinfo=timezone.utc)
+                self.assertEqual(debt(*args)["usd"], amount)
+                for concept in components:
+                    rows = self.gaap[concept]["units"]["USD"]
+                    rows.append(dict(rows[0], val=rows[0]["val"]+1))
+                    with self.assertRaises(ValueError):
+                        debt(*args)
+                    rows.pop()
+                    rows[0]["accn"] = "another"
+                    with self.assertRaises(ValueError):
+                        debt(*args)
+                    rows[0]["accn"] = acc
+
     def setUp(self):
         self.annual = dict(accession="filing", filed="2026-03-01",
                            period_start="2025-01-01", period_end="2025-12-31")
