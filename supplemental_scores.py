@@ -51,6 +51,46 @@ def quarterly_distribution(document, annual):
 
 # Manually checked notes, exact document pins. USD carrying values only.
 NOTES = {
+    # Current and noncurrent borrowings, finance leases included.
+    "TGT": (27419, "0000027419-26-000016", "tgt-20260131.htm",
+             "856e65245426c266b4feecdbc27283847534368bf3903b3eca6e1a96522618df",
+             16_456_000_000, None, None),
+    # Carrying value after fair value adjustments. No commercial paper.
+    "AMGN": (318154, "0000318154-26-000010", "amgn-20251231.htm",
+             "e31bc4d4a70b6244a6b796f42e7e6362515e8e53d4164744bece7382e051ad48",
+             54_604_000_000, None, None),
+    # Note 9 accreted value, excluding face value and fair value.
+    "CHTR": (1091667, "0001091667-26-000017", "chtr-20251231.htm",
+             "c1a86bb3c63bb872249561f0ca8aaa198610d8c70fbcd9795653b2adcf3778c2",
+             94_756_000_000, None, None),
+    # Debt reconciliation includes the securitization facility.
+    "CPAY": (1175454, "0001175454-26-000018", "flt-20251231.htm",
+             "c387d0540fe13cb7e8b522f20795ce05e3418130d1455d7375cfaad49645bfd5",
+             10_001_687_000, None, None),
+    # Net notes after discount and issue costs, excluding future interest.
+    "ADSK": (769397, "0000769397-26-000015", "adsk-20260131.htm",
+             "30acc407475a2017a78c5de3851d86cea310fe8c772532377dc5248c8fbe00b1",
+             2_483_000_000, None, None),
+    # Carrying amount includes commercial paper in long-term debt.
+    "CL": (21665, "0000021665-26-000006", "cl-20251231.htm",
+             "9f784ffa93febabcb0455872a7b9e032bc993de55be57b77937c9388efc6ee54",
+             7_988_000_000, None, None),
+    # Ameren consolidated balance sheet, net of issuance costs.
+    "AEE": (1002910, "0001002910-26-000009", "aee-20251231.htm",
+             "dfbf0b97db8594f4f4fc0f551d5c87a300db736274b3ec9074e5424916312882",
+             19_830_000_000, None, None),
+    # Consolidated total long-term debt includes redeemable preferred stock once.
+    "AWK": (1410636, "0001410636-26-000034", "awk-20251231.htm",
+             "9de0c5cbdd68caea9231a2f23bcc9741f5e8f1eb3c3083f75c3a38fb6f7875d1",
+             15_847_000_000, None, None),
+    # Commercial paper, current maturities and noncurrent carrying value.
+    "NDSN": (72331, "0000072331-26-000087", "ndsn-20261031.htm",
+             "26a1f36dda77e2571ea8d1838bdb80998b89e127fd013db4c22bb604949fab49",
+             1_788_455_000, None, None),
+    # Consolidated Southern Company only, notes and securities plus long debt.
+    "SO": (92122, "0000092122-26-000006", "so-20251231.htm",
+             "556da635289565b62c5bcebe238047191fc7b730e7e688807eaa510b8aa5c191",
+             72_591_000_000, None, None),
     # Note 7. Total outstanding at June 30, corroborated by LongTermDebt.
     "JKHY": (779152, "0000779152-26-000067", "jkhy-20260630.htm",
              "90d134b1579bd29fdc3c19f32bdd6facd596b31cf7a0e4d98d83f716bb2e05d7",
@@ -120,6 +160,51 @@ NOTES = {
 
 # Only for pinned notes whose scope was checked individually.
 COMPONENTS = {
+    "TGT": {
+        "LongTermDebtAndCapitalLeaseObligationsCurrent": 2_130_000_000,
+        "LongTermDebtAndCapitalLeaseObligations": 14_326_000_000,
+    },
+    "AMGN": {
+        "CommercialPaper": 0,
+        "LongTermDebtCurrent": 4_599_000_000,
+        "LongTermDebtNoncurrent": 50_005_000_000,
+    },
+    "CHTR": {
+        "LongTermDebtCurrent": 750_000_000,
+        "LongTermDebtNoncurrent": 94_006_000_000,
+    },
+    "CPAY": {
+        "LongTermDebtCurrent": 3_345_530_000,
+        "LongTermNotesAndLoans": 6_656_157_000,
+    },
+    "ADSK": {
+        "NotesPayableCurrent": 0,
+        "LongTermNotesPayable": 2_483_000_000,
+    },
+    "CL": {
+        "NotesAndLoansPayableCurrent": 2_000_000,
+        "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities": 7_986_000_000,
+    },
+    "AEE": {
+        "ShortTermBorrowings": 643_000_000,
+        "LongTermDebtCurrent": 973_000_000,
+        "LongTermDebtNoncurrent": 18_214_000_000,
+    },
+    "AWK": {
+        "ShortTermBorrowings": 1_588_000_000,
+        "LongTermDebtAndCapitalLeaseObligationsCurrent": 1_479_000_000,
+        "DebtAndCapitalLeaseObligations": 12_780_000_000,
+    },
+    "NDSN": {
+        "CommercialPaper": 218_500_000,
+        "LongTermDebtCurrent": 36_598_000,
+        "LongTermDebtNoncurrent": 1_533_357_000,
+    },
+    "SO": {
+        "ShortTermBorrowings": 722_000_000,
+        "LongTermDebtAndCapitalLeaseObligationsCurrent": 6_220_000_000,
+        "LongTermDebtAndCapitalLeaseObligations": 65_649_000_000,
+    },
     "DRI": {
         "LongTermDebtCurrent": 693_600_000,
         "LongTermDebt": 1_637_700_000,
