@@ -125,7 +125,9 @@ def simulate(f, n):
             if qty > 0:
                 reserve -= 1 + qty * p * rate(f, d, k) * 1.004
                 pending[k] = (qty, stop, 'entry')
-        trace.append(dict(ranking=ranked, stops={k:v[1] for k,v in book.items()},
+        trace.append(dict(risk_eur={k: max(0, quotes[k]['raw']-v[1])*v[0]*rate(f,d,k)
+                                    for k,v in book.items()},
+                          ranking=ranked, stops={k:v[1] for k,v in book.items()},
                           known={k:quotes[k]['known'] for k in symbols}, date=d['date'], product=n, notes=notes, pending={k: list(v) for k, v in pending.items()}, orders=orders, account=d['accounts'][n]))
     return trace
 
@@ -156,7 +158,7 @@ def scan(source):
         d.update(orders={}, accounts={})
     f['engines'] = {n: hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
     trace = simulate(f,n)
-    return dict(product=n, research_only=True, paper=False, certified=False,
+    return dict(product=n, mode='rank_candidate', research_only=True, paper=False, certified=False,
                 engine=f['engines'][n], source=digest(source), trace=trace)
 
 
