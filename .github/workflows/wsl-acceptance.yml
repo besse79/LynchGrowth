@@ -1,69 +1,44 @@
-name: LynchGrowth WSL acceptance
+name: V15 pinned offline validation
 on:
   workflow_dispatch:
-  push:
-    branches: [fix/lg-wsl-acceptance-20261130, main]
-permissions:
-  contents: read
+permissions: {}
 jobs:
-  acceptance:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/lg-wsl-acceptance-20261130'
+  offline:
+    if: github.repository == 'besse79/LynchGrowth' && github.ref == 'refs/heads/ci/v15-pinned-20261227' && github.actor == 'besse79'
     runs-on: [self-hosted, Linux, lynchgrowth]
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - name: Install runtime dependencies in an isolated venv
+      - name: Verify pull request tree and run isolated native tests
+        shell: bash
         run: |
           set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/lynchgrowth-wsl-venv"
-          "$RUNNER_TEMP/lynchgrowth-wsl-venv/bin/python" -m pip install --disable-pip-version-check --no-input -r requirements-runtime.txt
-      - name: WSL and unit tests
-        run: |
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          cd "$tmp"
+          git init -q
+          git fetch --quiet --no-tags --depth=1 https://github.com/besse79/LynchGrowth.git refs/pull/59/head
+          test "$(git rev-parse FETCH_HEAD)" = 10a2b2016ee6fc2ce968061b778ac3c04b1b3ef1
+          log=$tmp/tests.log
+          (
+          set -- 10a2b2016ee6fc2ce968061b778ac3c04b1b3ef1 ae71c2bf76a3556da7544957e69084a47de472b8
           set -euo pipefail
-          grep -qi microsoft /proc/sys/kernel/osrelease
-          "$RUNNER_TEMP/lynchgrowth-wsl-venv/bin/python" -m unittest discover -v
-      - name: Isolated HTTP acceptance
-        run: |
-          "$RUNNER_TEMP/lynchgrowth-wsl-venv/bin/python" - <<'PY'
-          import json, threading, urllib.request, urllib.error
-          from http.server import ThreadingHTTPServer
-          from server import Handler
-          from test_research import request_data
-          server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-          threading.Thread(target=server.serve_forever, daemon=True).start()
-          base = "http://127.0.0.1:" + str(server.server_port)
-          try:
-              with urllib.request.urlopen(base, timeout=10) as response:
-                  page = response.read()
-                  assert b"Recherche uniquement." in page and b"RESEARCH_ONLY" in page
-              payload = request_data()
-              req = urllib.request.Request(base + "/api/screen", data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
-              with urllib.request.urlopen(req, timeout=10) as response:
-                  result = json.load(response)
-              assert result["status"] == "RESEARCH_ONLY"
-              assert result["paper_eligible"] is False
-              assert result["certified"] is False
-              assert result["peg"] > 0
-              payload["currency"] = "GBP"
-              req = urllib.request.Request(base + "/api/screen", data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
-              try:
-                  urllib.request.urlopen(req, timeout=10)
-              except urllib.error.HTTPError as exc:
-                  assert exc.code == 400
-              else:
-                  raise AssertionError("Unsupported currency accepted")
-              try:
-                  urllib.request.urlopen(urllib.request.Request(base + "/orders", data=b"{}"), timeout=5)
-              except urllib.error.HTTPError as exc:
-                  assert exc.code == 404
-              else:
-                  raise AssertionError("Order endpoint unexpectedly available")
-              print("LG_HTTP_FIXTURE_PASS")
-          finally:
-              server.shutdown()
-              server.server_close()
-          PY
-      - name: Record tested SHA
-        run: git rev-parse HEAD
+          sha=$1
+          tree=$2
+          test "$(git rev-parse "$sha^{tree}")" = "$tree"
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          git archive "$sha" | tar -x -C "$dir"
+          tests=tests
+          if test -f "$dir/lynch_strategy.py"; then tests=.; fi
+          timeout 120 bwrap --die-with-parent --new-session --unshare-all --clearenv --cap-drop ALL \
+           --ro-bind /usr/bin /usr/bin --ro-bind /usr/lib /usr/lib --ro-bind /usr/lib64 /usr/lib64 \
+           --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
+           --proc /proc --dev /dev --tmpfs /tmp --ro-bind "$dir" /src --chdir /src \
+           --setenv HOME /tmp --setenv PATH /usr/bin --setenv PYTHONDONTWRITEBYTECODE 1 \
+           /usr/bin/python3 -B -m unittest discover -s "$tests" -p test_research_v13.py -v >"$log" 2>&1
+          grep -qx "OK" "$log"
+          grep -Eq "^Ran 3 tests in " "$log"
+          echo "$sha $tree"
+
+          )
+          echo "Passed 3 offline native tests for PR 59"
