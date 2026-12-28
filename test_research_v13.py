@@ -93,3 +93,13 @@ class PrivateScan(unittest.TestCase):
                 cash -= order['quantity'] * order['price_local'] * order['eur_rate']
                 cash -= order['fee'] + order['slippage'] + order['fx_cost']
             self.assertAlmostEqual(cash, row['account']['cash'])
+
+    def test_daily_bridge(self):
+        prior = 500
+        for row in scan(panel((PRODUCT,)))['trace']:
+            a = row['account']
+            self.assertAlmostEqual(prior + a['daily_net'], a['nav'])
+            self.assertAlmostEqual(a['cash']+a['invested']+a['accrued'], a['nav'])
+            self.assertAlmostEqual(a['daily_cost'], sum(o[k] for o in row['orders']
+                                   for k in ('fee','slippage','fx_cost')))
+            prior = a['nav']

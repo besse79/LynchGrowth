@@ -66,7 +66,7 @@ def simulate(f, n):
     costs = dict(fee=0.0, slippage=0.0, fx_cost=0.0)
     peak = nav
     for i, d in enumerate(f['days']):
-        opening_cash, opening_income = cash, accrued
+        opening_cash, opening_income, prior_nav = cash, accrued, nav
         quotes = d['quotes']
         orders, notes = ([], {})
         for k in symbols:
@@ -103,6 +103,8 @@ def simulate(f, n):
             for key in costs:
                 costs[key] += num(order[key])
         d['accounts'][n] = dict(cash=cash, cumulative_costs=costs.copy(),
+                                daily_net=nav-prior_nav, invested=nav-cash-accrued,
+                                daily_cost=math.fsum(o[k] for o in orders for k in costs),
                                 drawdown=nav/peak-1, distributions=accrued-opening_income,
                                 accrued=accrued, positions={k: v[0] for k, v in book.items()}, nav=nav)
         pending, candidates = ({}, {})
