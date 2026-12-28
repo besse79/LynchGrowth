@@ -65,6 +65,21 @@ class PrivateScan(unittest.TestCase):
         with self.assertRaises(ValueError):
             scan(f)
 
+    def test_running_costs_and_drawdown(self):
+        rows = scan(panel((PRODUCT,)))['trace']
+        peak = 500
+        fills = []
+        for row in rows:
+            a = row['account']
+            peak = max(peak, a['nav'])
+            self.assertAlmostEqual(a['drawdown'], a['nav']/peak - 1)
+            for order in row['orders']:
+                self.assertEqual(order['filled'][:10], row['date'])
+                fills.append(order)
+            for key in ('fee', 'slippage', 'fx_cost'):
+                self.assertAlmostEqual(a['cumulative_costs'][key], sum(o[key] for o in fills))
+        self.assertTrue(fills)
+
     def test_statement(self):
         report = scan(panel((PRODUCT,)))
         self.assertIn('aucune séance', dashboard({}))

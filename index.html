@@ -37,6 +37,7 @@ function mount(host) {
     return Object.entries(value).map(([k,v])=>k+' = '+describe(v)).join(' · ') || 'Aucun'
   }
   async function load(){
+    const previous=select.selectedOptions[0]?.textContent.slice(0,10)
     button.disabled=true
     select.hidden=true
     select.replaceChildren()
@@ -48,6 +49,8 @@ function mount(host) {
       if(data.empty){out.textContent='N/D · aucune séance publiée';return}
       const rows=data.trace.slice().reverse()
       for(const row of rows)add(select,'option',row.date+(row.orders.length?' · Exécution':''))
+      const index=rows.findIndex(row=>row.date===previous)
+      if(index>=0)select.selectedIndex=index
       select.hidden=false
       select.onchange=()=>{
         try {
@@ -63,6 +66,9 @@ function mount(host) {
             if(!Object.keys(obj).length)add(box,'p','Aucun')
           }
           card('Performance cumulée',{'Valeur €':a.nav,'Net %':(a.nav/500-1)*100,'Disponible €':a.cash,'Distributions cumulées €':a.accrued})
+          const costs=a.cumulative_costs
+          card('Coûts cumulés en euros',{'Frais':costs?.fee??null,'Glissement':costs?.slippage??null,'Change':costs?.fx_cost??null})
+          card('Repli depuis le sommet',{'Écart %':Number.isFinite(a.drawdown)?100*a.drawdown:null})
           card('Positions · quantités',a.positions)
           card('Risque au stop € · hors frais et gaps',row.risk_eur || {})
           card('Stops en devise locale',row.stops)

@@ -63,6 +63,8 @@ def simulate(f, n):
     book, pending = {}, {}
     cash, accrued, nav = (500.0, 0.0, 500.0)
     trace = []
+    costs = dict(fee=0.0, slippage=0.0, fx_cost=0.0)
+    peak = nav
     for i, d in enumerate(f['days']):
         opening_cash, opening_income = cash, accrued
         quotes = d['quotes']
@@ -95,7 +97,13 @@ def simulate(f, n):
             for o in orders)
         require(math.isclose(cash, expected, rel_tol=0, abs_tol=1e-8), 'cash reconciliation')
         d['orders'][n] = orders
-        d['accounts'][n] = dict(cash=cash, distributions=accrued-opening_income,
+        peak = max(peak, nav)
+        for order in orders:
+            order.setdefault('filled', d['close'])
+            for key in costs:
+                costs[key] += num(order[key])
+        d['accounts'][n] = dict(cash=cash, cumulative_costs=costs.copy(),
+                                drawdown=nav/peak-1, distributions=accrued-opening_income,
                                 accrued=accrued, positions={k: v[0] for k, v in book.items()}, nav=nav)
         pending, candidates = ({}, {})
         for k in symbols:
