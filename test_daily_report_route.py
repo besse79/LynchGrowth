@@ -11,6 +11,19 @@ from server import Handler, latest_daily_report
 
 
 class DailyReportRouteTests(unittest.TestCase):
+    def test_discovery_failure_before_counts(self):
+        with tempfile.TemporaryDirectory() as root:
+            data = dict(status="BLOCKED", as_of="2026-12-29T14:54:15Z",
+                        reason="AUTOMATIC_MKD_SEC_UNIVERSE_DISCOVERY_FAILED", detail="private")
+            path = Path(root) / "latest.json"
+            path.write_text(json.dumps(data))
+            result = latest_daily_report(root)["report"]
+            self.assertEqual(result["reason"], data["reason"])
+            self.assertNotIn("detail", result)
+            self.assertNotIn("ranked_count", result)
+            path.write_text(json.dumps(dict(data, ranked_count=0)))
+            self.assertEqual(latest_daily_report(root)["status"], "INVALID")
+
     def call_get(self, path):
         handler = Handler.__new__(Handler)
         handler.path = path

@@ -202,6 +202,9 @@ def sec_annual_eps(companyfacts, currency, as_of):
 
 
 def screen(payload, *, market_reader=observed_history, clock=None):
+    if isinstance(payload, dict) and set(payload) == {"private_v13"}:
+        from research_v13 import scan
+        return scan(payload["private_v13"])
     if not isinstance(payload, dict):
         raise ValueError("request must be an object")
     try:

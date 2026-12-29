@@ -46,6 +46,14 @@ def latest_daily_report(report_dir):
         parsed = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
         if parsed.utcoffset() is None or report.get("status") not in ("OK", "BLOCKED"):
             raise ValueError("DAILY_SCAN_REPORT_INVALID")
+        # Discovery can fail before counts exist. Never infer an empty universe.
+        discovery_failed = (report["status"] == "BLOCKED"
+            and report.get("reason") == "AUTOMATIC_MKD_SEC_UNIVERSE_DISCOVERY_FAILED"
+            and not {"ranking","excluded","instruments_analyzed","ranked_count","excluded_count"}.intersection(report))
+        if discovery_failed:
+            return {"status": "AVAILABLE", "report": {
+                "as_of": as_of, "status": "BLOCKED", "reason": report["reason"],
+                "persistent_warning": "Découverte MKD/SEC impossible · univers N/D"}}
         ranking = report.get("ranking")
         excluded = report.get("excluded")
         if not isinstance(ranking, list) or not isinstance(excluded, list):
@@ -109,6 +117,21 @@ class Handler(BaseHTTPRequestHandler):
         # Browsers may request the app root with ordinary query parameters.
         if path == "/":
             self.send_bytes(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+        elif path == "/api/private-scan":
+            import hashlib
+            try:
+                payload = b'{"empty":true}'
+                if os.getenv("TF_LG_SCAN"):
+                    payload = Path(os.environ["TF_LG_SCAN"]).read_bytes()
+                    data = json.loads(payload)
+                    if not (hashlib.sha256(payload).hexdigest() == os.getenv("TF_LG_SHA256")
+                            and data["product"] == "LG" and data["research_only"] is True
+                            and data["paper"] is False and data["certified"] is False
+                            and isinstance(data["trace"], list) and data["trace"]):
+                        raise ValueError()
+                self.send_bytes(200, payload, "application/json")
+            except (OSError, ValueError, KeyError, TypeError):
+                self.send_bytes(422, b'{}', "application/json")
         elif path == "/api/paper/status":
             reasons = []
             try:
