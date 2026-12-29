@@ -46,6 +46,14 @@ def latest_daily_report(report_dir):
         parsed = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
         if parsed.utcoffset() is None or report.get("status") not in ("OK", "BLOCKED"):
             raise ValueError("DAILY_SCAN_REPORT_INVALID")
+        # Discovery can fail before counts exist. Never infer an empty universe.
+        discovery_failed = (report["status"] == "BLOCKED"
+            and report.get("reason") == "AUTOMATIC_MKD_SEC_UNIVERSE_DISCOVERY_FAILED"
+            and not {"ranking","excluded","instruments_analyzed","ranked_count","excluded_count"}.intersection(report))
+        if discovery_failed:
+            return {"status": "AVAILABLE", "report": {
+                "as_of": as_of, "status": "BLOCKED", "reason": report["reason"],
+                "persistent_warning": "Découverte MKD/SEC impossible · univers N/D"}}
         ranking = report.get("ranking")
         excluded = report.get("excluded")
         if not isinstance(ranking, list) or not isinstance(excluded, list):
